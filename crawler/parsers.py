@@ -1,4 +1,4 @@
-"""Parsers for Meetup public SSR pages and Discuss.com.hk forum HTML."""
+"""Parsers for Meetup, 今日有局 (chiyik), 去打波 (GoDaBall), and Discuss.com.hk."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import json
 import re
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import parse_qs, urlparse, urlunparse
+from urllib.parse import parse_qs, urljoin, urlparse, urlunparse
 from zoneinfo import ZoneInfo
 
 from crawler.sources import SourceConfig
@@ -18,6 +18,12 @@ HK_TZ = ZoneInfo("Asia/Hong_Kong")
 _NEXT_DATA_RE = re.compile(
     r'<script[^>]+id=["\']__NEXT_DATA__["\'][^>]*>(.*?)</script>',
     re.IGNORECASE | re.DOTALL,
+)
+
+# Next.js App Router RSC payload chunks: self.__next_f.push([1,"..."])
+_NEXT_F_PUSH_RE = re.compile(
+    r'self\.__next_f\.push\(\[1,"((?:\\.|[^"\\])*)"\]\)',
+    re.DOTALL,
 )
 
 # Strict FULL status indicators in raw listing titles
@@ -115,6 +121,13 @@ _SHORT_MONTHS = [
     "Dec",
 ]
 
+_SOURCE_GROUP_PRIORITY = {
+    "discuss": 0,
+    "meetup": 1,
+    "chiyik": 2,
+    "godaball": 3,
+}
+
 
 def canonicalize_url(url: str) -> str:
     """Return a normalized canonical URL for deduplication and stable IDs."""
@@ -136,6 +149,12 @@ def canonicalize_url(url: str) -> str:
             path = path + "/"
         return urlunparse(("https", "www.meetup.com", path, "", "", ""))
 
+    # Canonicalize GoDaBall and Chiyik URLs (strip tracking params)
+    if netloc in ("godaball.com", "www.godaball.com"):
+        return urlunparse(("https", "godaball.com", path.rstrip("/"), "", "", ""))
+    if netloc == "badminton.chiyik.com":
+        return urlunparse(("https", "badminton.chiyik.com", path.rstrip("/"), "", "", ""))
+
     return urlunparse((scheme, netloc, path, "", parsed.query, ""))
 
 
@@ -152,6 +171,16 @@ def stable_id(canonical_url: str) -> str:
         if m:
             return f"meetup:{m.group(1)}"
 
+    if parsed.netloc == "godaball.com":
+        m = re.search(r"/event/([^/]+)/?", parsed.path)
+        if m:
+            return f"godaball:{m.group(1)}"
+
+    if parsed.netloc == "badminton.chiyik.com":
+        m = re.search(r"/submission/([^/]+)/?", parsed.path)
+        if m:
+            return f"chiyik:{m.group(1)}"
+
     digest = hashlib.sha1(canonical_url.encode("utf-8")).hexdigest()[:12]
     return f"item:{digest}"
 
@@ -162,7 +191,6 @@ def clean_plain_text(raw: Optional[str]) -> str:
         return ""
     text = html_lib.unescape(raw)
     text = re.sub(r"<[^>]+>", " ", text)
-    # Remove markdown backslash escapes like \-\-\-
     text = re.sub(r"\\([\-_*~`#])", r"\1", text)
     text = re.sub(r"[-_=*]{4,}", " ", text)
     text = re.sub(r"\s+", " ", text).strip()
@@ -195,7 +223,6 @@ def extract_whatsapp_number(text: Optional[str]) -> Optional[str]:
     for m in _HK_PHONE_RE.finditer(plain):
         digits = m.group(1) + m.group(2)
         start, end = m.span()
-        # Check tight context window: up to 55 chars before, or 25 chars after
         before = plain[max(0, start - 55) : start]
         after = plain[end : min(len(plain), end + 25)]
         if _CONTACT_KEYWORD_RE.search(before) or _CONTACT_KEYWORD_RE.search(after):
@@ -209,11 +236,14 @@ def detect_is_full(
     going_count: Optional[int] = None,
     max_spots: Optional[int] = None,
     rsvps_closed: bool = False,
+    spots_open: Optional[int] = None,
 ) -> bool:
     """Detect whether a listing is clearly FULL / 已滿 / 暫滿."""
     if title and _FULL_TITLE_RE.search(title):
         return True
     if rsvps_closed:
+        return True
+    if spots_open is not None and spots_open <= 0:
         return True
     if (
         max_spots is not None
@@ -234,7 +264,6 @@ def _resolve_year_rollover(month: int, day: int, ref_date: date) -> Optional[dat
         except ValueError:
             continue
         delta = (candidate - ref_date).days
-        # Prefer dates from 30 days ago up to 300 days ahead
         if -30 <= delta <= 300:
             return candidate
     return None
@@ -317,25 +346,21 @@ def parse_chinese_or_raw_date(text: Optional[str], ref_date: date) -> Optional[d
         if a == 0 or b == 0 or a > 31 or b > 31:
             continue
         if a > 12 and 1 <= b <= 12:
-            # Clearly DD/MM (common in HK)
             return _resolve_year_rollover(b, a, ref_date)
         if b > 12 and 1 <= a <= 12:
-            # Clearly MM/DD
             return _resolve_year_rollover(a, b, ref_date)
         if a == b and 1 <= a <= 12:
             return _resolve_year_rollover(a, b, ref_date)
-        # Both <= 12 and different: check if a weekday hint uniquely resolves it
         weekday_hint = _extract_weekday_hint(text[m.end() : m.end() + 20])
         if weekday_hint is not None:
-            cand_dm = _resolve_year_rollover(b, a, ref_date)  # DD/MM
-            cand_md = _resolve_year_rollover(a, b, ref_date)  # MM/DD
+            cand_dm = _resolve_year_rollover(b, a, ref_date)
+            cand_md = _resolve_year_rollover(a, b, ref_date)
             dm_ok = cand_dm is not None and cand_dm.weekday() == weekday_hint
             md_ok = cand_md is not None and cand_md.weekday() == weekday_hint
             if dm_ok and not md_ok:
                 return cand_dm
             if md_ok and not dm_ok:
                 return cand_md
-        # Still ambiguous: do not guess
         return None
 
     return None
@@ -357,15 +382,49 @@ def _parse_iso_to_hk(iso_str: Optional[str]) -> Optional[datetime]:
     return dt.astimezone(HK_TZ)
 
 
+def _combine_hk_date_time(date_str: Optional[str], time_str: Optional[str]) -> Optional[datetime]:
+    """Combine YYYY-MM-DD and HH:MM[:SS] into a timezone-aware HK datetime."""
+    if not date_str:
+        return None
+    try:
+        d = date.fromisoformat(date_str.strip())
+    except ValueError:
+        return None
+    if not time_str:
+        return None
+    m = re.match(r"^(\d{1,2}):(\d{2})(?::(\d{2}))?$", time_str.strip())
+    if not m:
+        return None
+    hh, mm, ss = int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)
+    if hh == 24 and mm == 0 and ss == 0:
+        return datetime(d.year, d.month, d.day, 0, 0, 0, tzinfo=HK_TZ) + timedelta(days=1)
+    if not (0 <= hh <= 23 and 0 <= mm <= 59 and 0 <= ss <= 59):
+        return None
+    return datetime(d.year, d.month, d.day, hh, mm, ss, tzinfo=HK_TZ)
+
+
 def _format_event_time_text(start_hk: datetime, end_hk: Optional[datetime]) -> str:
     """Format a compact Hong Kong date/time string like 'Thu 17 Dec · 21:00–23:00'."""
     wd = _SHORT_WEEKDAYS[start_hk.weekday()]
     mon = _SHORT_MONTHS[start_hk.month]
     date_part = f"{wd} {start_hk.day} {mon}"
     start_t = start_hk.strftime("%H:%M")
-    if end_hk and end_hk.date() == start_hk.date():
-        return f"{date_part} · {start_t}–{end_hk.strftime('%H:%M')}"
+    if end_hk and (end_hk.date() == start_hk.date() or end_hk == start_hk.replace(hour=0, minute=0, second=0) + timedelta(days=1)):
+        end_t = "24:00" if end_hk.date() > start_hk.date() and end_hk.hour == 0 and end_hk.minute == 0 else end_hk.strftime("%H:%M")
+        return f"{date_part} · {start_t}–{end_t}"
     return f"{date_part} · {start_t}"
+
+
+def _decode_next_f_stream(html: str) -> str:
+    """Concatenate and JSON-unescape all Next.js App Router self.__next_f.push string chunks."""
+    chunks: List[str] = []
+    for m in _NEXT_F_PUSH_RE.finditer(html):
+        raw_escaped = m.group(1)
+        try:
+            chunks.append(json.loads('"' + raw_escaped + '"'))
+        except json.JSONDecodeError:
+            continue
+    return "".join(chunks)
 
 
 def parse_meetup_events_html(
@@ -408,12 +467,10 @@ def parse_meetup_events_html(
         end_hk = _parse_iso_to_hk(obj.get("endTime"))
         published_hk = _parse_iso_to_hk(obj.get("createdTime"))
 
-        # Limit distant recurring weekly series copies (e.g. 6 months out)
         is_recurring = bool(obj.get("series"))
         if is_recurring and start_hk and start_hk > recurring_cutoff:
             continue
 
-        # Hide clearly past events
         if end_hk and end_hk < fetched_hk:
             continue
         if start_hk and not end_hk and start_hk < fetched_hk - timedelta(hours=3):
@@ -424,7 +481,6 @@ def parse_meetup_events_html(
         going_obj = obj.get("going") or {}
         going_count = going_obj.get("totalCount") if isinstance(going_obj, dict) else None
         raw_max_tickets = obj.get("maxTickets")
-        # Meetup organizers often set maxTickets=0 (unlimited) or maxTickets=1 (waitlist approval gate)
         max_spots = raw_max_tickets if isinstance(raw_max_tickets, int) and raw_max_tickets >= 2 else None
         rsvp_settings = obj.get("rsvpSettings") or {}
         rsvps_closed = bool(rsvp_settings.get("rsvpsClosed")) if isinstance(rsvp_settings, dict) else False
@@ -438,7 +494,6 @@ def parse_meetup_events_html(
                 if vname:
                     venue_name = vname
 
-        # Only extract WhatsApp number when clearly near contact keywords
         combined_text = f"{raw_title}\n{description}"
         whatsapp = extract_whatsapp_number(combined_text)
 
@@ -468,8 +523,239 @@ def parse_meetup_events_html(
                 ),
                 "going_count": going_count,
                 "max_spots": max_spots,
+                "spots_open": None,
                 "venue": venue_name,
+                "district": None,
                 "excerpt": make_excerpt(description, max_len=180),
+            }
+        )
+
+    return listings
+
+
+def parse_chiyik_html(
+    html: str,
+    source: SourceConfig,
+    fetched_at: datetime,
+) -> List[Dict[str, Any]]:
+    """Parse public listings from 今日有局 (https://badminton.chiyik.com/) RSC HTML."""
+    rsc = _decode_next_f_stream(html)
+    idx = rsc.find('"sourceUrl"')
+    if idx == -1:
+        raise ValueError("chiyik events payload not found in HTML")
+
+    arr_start = rsc.rfind("[{", 0, idx)
+    if arr_start == -1:
+        raise ValueError("chiyik events JSON array start not found")
+
+    decoder = json.JSONDecoder()
+    events, _ = decoder.raw_decode(rsc, arr_start)
+    if not isinstance(events, list):
+        raise ValueError("chiyik events payload is not a list")
+
+    fetched_hk = fetched_at.astimezone(HK_TZ)
+    fetched_iso = fetched_hk.isoformat(timespec="seconds")
+    listings: List[Dict[str, Any]] = []
+
+    for obj in events:
+        if not isinstance(obj, dict):
+            continue
+
+        raw_title = (obj.get("sourceTitle") or "").strip()
+        raw_url = (obj.get("sourceUrl") or "").strip()
+        if not raw_title or not raw_url:
+            continue
+
+        if raw_url.startswith("/"):
+            raw_url = urljoin("https://badminton.chiyik.com", raw_url)
+        canonical = canonicalize_url(raw_url)
+
+        origin_src = (obj.get("source") or "").strip().lower()
+        is_discuss = origin_src == "discuss" or "discuss.com.hk" in canonical
+
+        event_date_str = (obj.get("eventDate") or "").strip() or None
+        start_hk = _combine_hk_date_time(event_date_str, obj.get("startTime"))
+        end_hk = _combine_hk_date_time(event_date_str, obj.get("endTime"))
+
+        if end_hk and end_hk < fetched_hk:
+            continue
+        if start_hk and not end_hk and start_hk < fetched_hk - timedelta(hours=3):
+            continue
+
+        spots_open_raw = obj.get("spotsOpen")
+        spots_open = spots_open_raw if isinstance(spots_open_raw, int) else None
+        spots_total_raw = obj.get("spotsTotal")
+        spots_total = spots_total_raw if isinstance(spots_total_raw, int) and spots_total_raw >= 2 else None
+
+        raw_text = obj.get("rawText") or ""
+        whatsapp = extract_whatsapp_number(f"{raw_title}\n{raw_text}")
+
+        venue_name = (obj.get("venue") or "").strip() or None
+        district = (obj.get("district") or "").strip() or None
+        event_time_text = _format_event_time_text(start_hk, end_hk) if start_hk else None
+
+        listings.append(
+            {
+                "id": stable_id(canonical),
+                "source": "chiyik_discuss" if is_discuss else "chiyik_community",
+                "source_group": "discuss" if is_discuss else "chiyik",
+                "source_label": "Discuss (今日有局)" if is_discuss else "今日有局",
+                "title": raw_title,
+                "url": canonical,
+                "published_at": None,
+                "fetched_at": fetched_iso,
+                "event_date": event_date_str,
+                "event_datetime": start_hk.isoformat(timespec="seconds") if start_hk else None,
+                "event_time_text": event_time_text,
+                "whatsapp_number": whatsapp,
+                "is_full": detect_is_full(raw_title, spots_open=spots_open),
+                "going_count": None,
+                "max_spots": spots_total,
+                "spots_open": spots_open,
+                "venue": venue_name,
+                "district": district,
+                "excerpt": make_excerpt(raw_text, max_len=180),
+            }
+        )
+
+    return listings
+
+
+def _build_godaball_title(obj: Dict[str, Any]) -> str:
+    """Build a concise factual title strictly from non-null GoDaBall fields."""
+    venue_obj = obj.get("venue") if isinstance(obj.get("venue"), dict) else {}
+    venue_name = (venue_obj.get("name") or "").strip()
+    district = (venue_obj.get("district") or "").strip()
+
+    parts: List[str] = []
+    if venue_name:
+        parts.append(venue_name)
+    elif district:
+        parts.append(district)
+
+    lvl = (obj.get("level") or "").strip()
+    lvl_max = (obj.get("level_max") or "").strip()
+    if lvl and lvl_max and lvl != lvl_max:
+        parts.append(f"{lvl}–{lvl_max}")
+    elif lvl:
+        parts.append(lvl)
+
+    sd = (obj.get("single_double") or "").strip()
+    if sd:
+        parts.append(sd)
+
+    price = obj.get("price")
+    if isinstance(price, (int, float)) and price > 0:
+        parts.append(f"${int(price)}")
+
+    shuttle = (obj.get("shuttle") or "").strip()
+    if shuttle:
+        parts.append(shuttle)
+
+    return " · ".join(parts) if parts else f"GoDaBall Event #{obj.get('id', '')}"
+
+
+def parse_godaball_html(
+    html: str,
+    source: SourceConfig,
+    fetched_at: datetime,
+    max_days: int = 21,
+) -> List[Dict[str, Any]]:
+    """Parse public listings from 去打波 (https://godaball.com/) RSC HTML."""
+    rsc = _decode_next_f_stream(html)
+    marker = '"events":[{'
+    idx = rsc.find(marker)
+    if idx == -1:
+        raise ValueError("godaball events payload not found in HTML")
+
+    decoder = json.JSONDecoder()
+    events, _ = decoder.raw_decode(rsc, idx + len('"events":'))
+    if not isinstance(events, list):
+        raise ValueError("godaball events payload is not a list")
+
+    fetched_hk = fetched_at.astimezone(HK_TZ)
+    fetched_iso = fetched_hk.isoformat(timespec="seconds")
+    cutoff_date = fetched_hk.date() + timedelta(days=max_days)
+
+    listings: List[Dict[str, Any]] = []
+    for obj in events:
+        if not isinstance(obj, dict):
+            continue
+        if obj.get("status") not in (None, "active"):
+            continue
+
+        ev_id = str(obj.get("id") or "").strip()
+        if not ev_id:
+            continue
+
+        event_date_str = (obj.get("event_date") or "").strip() or None
+        if event_date_str:
+            try:
+                ev_d = date.fromisoformat(event_date_str)
+            except ValueError:
+                ev_d = None
+            if ev_d and ev_d > cutoff_date:
+                continue
+
+        start_hk = _combine_hk_date_time(event_date_str, obj.get("time_start"))
+        end_hk = _combine_hk_date_time(event_date_str, obj.get("time_end"))
+
+        if end_hk and end_hk < fetched_hk:
+            continue
+        if start_hk and not end_hk and start_hk < fetched_hk - timedelta(hours=3):
+            continue
+
+        canonical = canonicalize_url(f"https://godaball.com/event/{ev_id}")
+        venue_obj = obj.get("venue") if isinstance(obj.get("venue"), dict) else {}
+        venue_name = (venue_obj.get("name") or "").strip() or None
+        district = (venue_obj.get("district") or "").strip() or None
+
+        raw_post = obj.get("raw_post") if isinstance(obj.get("raw_post"), dict) else {}
+        published_hk = _parse_iso_to_hk(raw_post.get("posted_at") or raw_post.get("created_at"))
+
+        notes = (obj.get("notes") or "").strip()
+        title = _build_godaball_title(obj)
+        whatsapp = extract_whatsapp_number(notes)
+
+        spots_left_raw = obj.get("spots_left")
+        spots_open = spots_left_raw if isinstance(spots_left_raw, int) else None
+
+        is_full_flag = bool(obj.get("is_full"))
+        is_full = is_full_flag or detect_is_full(f"{title} {notes}", spots_open=spots_open)
+
+        excerpt_parts: List[str] = []
+        if district:
+            excerpt_parts.append(f"[{district}]")
+        num_players = (str(obj.get("number_of_players") or "")).strip()
+        if num_players:
+            excerpt_parts.append(f"人數: {num_players}")
+        if notes:
+            excerpt_parts.append(notes)
+        excerpt = make_excerpt(" · ".join(excerpt_parts), max_len=180) if excerpt_parts else None
+
+        event_time_text = _format_event_time_text(start_hk, end_hk) if start_hk else None
+
+        listings.append(
+            {
+                "id": stable_id(canonical),
+                "source": source.id,
+                "source_group": source.source_group,
+                "source_label": source.label,
+                "title": title,
+                "url": canonical,
+                "published_at": published_hk.isoformat(timespec="seconds") if published_hk else None,
+                "fetched_at": fetched_iso,
+                "event_date": event_date_str,
+                "event_datetime": start_hk.isoformat(timespec="seconds") if start_hk else None,
+                "event_time_text": event_time_text,
+                "whatsapp_number": whatsapp,
+                "is_full": is_full,
+                "going_count": None,
+                "max_spots": None,
+                "spots_open": spots_open,
+                "venue": venue_name,
+                "district": district,
+                "excerpt": excerpt,
             }
         )
 
@@ -526,7 +812,6 @@ def parse_discuss_forum_html(
         if tid in seen_tids:
             continue
 
-        # Pick the primary thread title anchor matching this tid
         title: Optional[str] = None
         for link_m in _DISCUSS_THREAD_LINK_RE.finditer(block_html):
             if link_m.group(2) != tid:
@@ -562,7 +847,9 @@ def parse_discuss_forum_html(
                 "is_full": detect_is_full(title),
                 "going_count": None,
                 "max_spots": None,
+                "spots_open": None,
                 "venue": None,
+                "district": None,
                 "excerpt": None,
             }
         )
@@ -611,18 +898,17 @@ def filter_and_sort_listings(
 
         kept.append(item)
 
-    def sort_key(item: Dict[str, Any]) -> Tuple[int, str, str]:
+    def sort_key(item: Dict[str, Any]) -> Tuple[int, str, int, str]:
+        prio = _SOURCE_GROUP_PRIORITY.get(str(item.get("source_group") or ""), 9)
         ev_dt = item.get("event_datetime")
         ev_d = item.get("event_date")
         if ev_dt:
-            return (0, ev_dt, item.get("id", ""))
+            return (0, ev_dt, prio, item.get("id", ""))
         if ev_d:
-            return (0, f"{ev_d}T23:59:59+08:00", item.get("id", ""))
-        # Unknown dates appear after dated games; newest published first
+            return (0, f"{ev_d}T23:59:59+08:00", prio, item.get("id", ""))
         pub = item.get("published_at") or item.get("fetched_at") or ""
-        # Invert timestamp characters for descending order among undated items
         inv_pub = "".join(chr(255 - ord(c)) if ord(c) < 255 else c for c in pub)
-        return (1, inv_pub, item.get("id", ""))
+        return (1, inv_pub, prio, item.get("id", ""))
 
     kept.sort(key=sort_key)
     return kept

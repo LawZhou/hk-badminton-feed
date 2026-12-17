@@ -1,6 +1,8 @@
 (() => {
   "use strict";
 
+  const PAGE_SIZE = 50;
+
   const QUICK_CHIPS = [
     { label: "初中", terms: ["初中", "lower-inter", "li-", "li/", "li ", " li", "li."] },
     { label: "初高", terms: ["初高", "hi-inter", "upper-inter"] },
@@ -12,12 +14,21 @@
     { label: "彩虹道", terms: ["彩虹道", "choi hung"] },
   ];
 
+  const GROUP_ORDER = [
+    { key: "discuss", label: "Discuss" },
+    { key: "meetup", label: "Meetup" },
+    { key: "godaball", label: "去打波" },
+    { key: "chiyik", label: "今日有局" },
+  ];
+
   const state = {
     data: null,
     search: "",
-    source: "all",
+    sourceGroup: "all", // "all" | "discuss" | "meetup" | "godaball" | "chiyik"
+    subSource: "all", // specific meetup group id when sourceGroup === "meetup"
     activeChip: null,
     showFull: false,
+    visibleLimit: PAGE_SIZE,
   };
 
   const els = {
@@ -26,6 +37,7 @@
     searchInput: document.getElementById("search-input"),
     clearSearch: document.getElementById("clear-search"),
     sourceFilters: document.getElementById("source-filters"),
+    subsourceFilters: document.getElementById("subsource-filters"),
     keywordChips: document.getElementById("keyword-chips"),
     resultsSummary: document.getElementById("results-summary"),
     showFullToggle: document.getElementById("show-full-toggle"),
@@ -124,7 +136,7 @@
   }
 
   function itemSearchHaystack(item) {
-    return [item.title, item.venue, item.source_label, item.excerpt]
+    return [item.title, item.venue, item.district, item.source_label, item.excerpt]
       .filter(Boolean)
       .join(" ")
       .toLowerCase();
@@ -132,7 +144,14 @@
 
   function matchesFilters(item, includeFull) {
     if (!includeFull && item.is_full) return false;
-    if (state.source !== "all" && item.source !== state.source) return false;
+    if (state.sourceGroup !== "all" && item.source_group !== state.sourceGroup) return false;
+    if (
+      state.sourceGroup === "meetup" &&
+      state.subSource !== "all" &&
+      item.source !== state.subSource
+    ) {
+      return false;
+    }
 
     const hay = itemSearchHaystack(item);
 
@@ -158,27 +177,68 @@
   function renderSourceFilters() {
     els.sourceFilters.innerHTML = "";
     const listings = state.data ? state.data.listings : [];
-    const activeSources = (state.data ? state.data.sources : []).filter(
-      (s) => s.status === "ok" && s.count > 0
-    );
+    const groupCounts = {};
+    for (const item of listings) {
+      groupCounts[item.source_group] = (groupCounts[item.source_group] || 0) + 1;
+    }
 
-    const pills = [{ id: "all", label: `All (${listings.length})` }];
-    for (const s of activeSources) {
-      const shortLabel = s.label.replace(/^Meetup · /, "").replace(/^Discuss · /, "Discuss ");
-      pills.push({ id: s.id, label: `${shortLabel} (${s.count})` });
+    const pills = [{ key: "all", label: `All (${listings.length})` }];
+    for (const g of GROUP_ORDER) {
+      const cnt = groupCounts[g.key] || 0;
+      if (cnt > 0) {
+        pills.push({ key: g.key, label: `${g.label} (${cnt})` });
+      }
     }
 
     for (const p of pills) {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = `filter-pill${state.source === p.id ? " active" : ""}`;
+      btn.className = `filter-pill${state.sourceGroup === p.key ? " active" : ""}`;
       btn.textContent = p.label;
       btn.addEventListener("click", () => {
-        state.source = p.id;
+        state.sourceGroup = p.key;
+        state.subSource = "all";
+        state.visibleLimit = PAGE_SIZE;
         renderSourceFilters();
         renderFeed();
       });
       els.sourceFilters.appendChild(btn);
+    }
+
+    // Secondary Meetup group selector when Meetup is active
+    if (els.subsourceFilters) {
+      els.subsourceFilters.innerHTML = "";
+      if (state.sourceGroup === "meetup" && state.data) {
+        const meetupSources = (state.data.sources || []).filter(
+          (s) => s.source_group === "meetup" && s.status === "ok" && s.count > 0
+        );
+        if (meetupSources.length > 1) {
+          els.subsourceFilters.hidden = false;
+          const totalMeetup = groupCounts.meetup || 0;
+          const subPills = [{ id: "all", label: `All Meetup (${totalMeetup})` }];
+          for (const s of meetupSources) {
+            const shortLabel = s.label.replace(/^Meetup · /, "");
+            subPills.push({ id: s.id, label: `${shortLabel} (${s.count})` });
+          }
+          for (const sp of subPills) {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = `filter-pill${state.subSource === sp.id ? " active" : ""}`;
+            btn.textContent = sp.label;
+            btn.addEventListener("click", () => {
+              state.subSource = sp.id;
+              state.visibleLimit = PAGE_SIZE;
+              renderSourceFilters();
+              renderFeed();
+            });
+            els.subsourceFilters.appendChild(btn);
+          }
+        } else {
+          els.subsourceFilters.hidden = true;
+        }
+      } else {
+        els.subsourceFilters.hidden = true;
+      }
     }
   }
 
@@ -192,11 +252,18 @@
       btn.setAttribute("aria-pressed", state.activeChip === chip.label ? "true" : "false");
       btn.addEventListener("click", () => {
         state.activeChip = state.activeChip === chip.label ? null : chip.label;
+        state.visibleLimit = PAGE_SIZE;
         renderKeywordChips();
         renderFeed();
       });
       els.keywordChips.appendChild(btn);
     }
+  }
+
+  function openLinkLabel(item) {
+    if (item.source_group === "godaball") return "Open GoDaBall ↗";
+    if (item.source_group === "chiyik") return "Open 今日有局 ↗";
+    return "Open Meetup ↗";
   }
 
   function buildCard(item) {
@@ -208,7 +275,13 @@
     meta.className = "card-meta";
 
     const srcBadge = document.createElement("span");
-    srcBadge.className = `badge badge-source${item.source_group === "discuss" ? " discuss" : ""}`;
+    const groupCls =
+      item.source_group === "discuss" ||
+      item.source_group === "godaball" ||
+      item.source_group === "chiyik"
+        ? ` ${item.source_group}`
+        : "";
+    srcBadge.className = `badge badge-source${groupCls}`;
     srcBadge.textContent = item.source_label;
     meta.appendChild(srcBadge);
 
@@ -222,6 +295,11 @@
       fullBadge.className = "badge badge-full";
       fullBadge.textContent = "FULL / 已滿";
       meta.appendChild(fullBadge);
+    } else if (typeof item.spots_open === "number" && item.spots_open > 0) {
+      const spotsBadge = document.createElement("span");
+      spotsBadge.className = "badge badge-spots";
+      spotsBadge.textContent = `餘 ${item.spots_open} 位`;
+      meta.appendChild(spotsBadge);
     } else if (typeof item.going_count === "number") {
       const spotsBadge = document.createElement("span");
       spotsBadge.className = "badge badge-spots";
@@ -240,10 +318,11 @@
     h2.textContent = item.title;
     article.appendChild(h2);
 
-    if (item.venue) {
+    if (item.venue || item.district) {
       const venue = document.createElement("p");
       venue.className = "card-venue";
-      venue.textContent = `📍 ${item.venue}`;
+      const loc = [item.district, item.venue].filter(Boolean).join(" · ");
+      venue.textContent = `📍 ${loc}`;
       article.appendChild(venue);
     }
 
@@ -309,7 +388,7 @@
         openLink.href = item.url;
         openLink.target = "_blank";
         openLink.rel = "noopener noreferrer";
-        openLink.textContent = "Open Meetup ↗";
+        openLink.textContent = openLinkLabel(item);
         actions.appendChild(openLink);
       } else {
         const openLink = document.createElement("a");
@@ -317,7 +396,7 @@
         openLink.href = item.url;
         openLink.target = "_blank";
         openLink.rel = "noopener noreferrer";
-        openLink.textContent = "Open Meetup ↗";
+        openLink.textContent = openLinkLabel(item);
         actions.appendChild(openLink);
       }
 
@@ -376,8 +455,10 @@
         btn.textContent = "Reset filters";
         btn.addEventListener("click", () => {
           state.search = "";
-          state.source = "all";
+          state.sourceGroup = "all";
+          state.subSource = "all";
           state.activeChip = null;
+          state.visibleLimit = PAGE_SIZE;
           els.searchInput.value = "";
           els.clearSearch.hidden = true;
           renderSourceFilters();
@@ -390,10 +471,27 @@
       return;
     }
 
+    const slice = visible.slice(0, state.visibleLimit);
     const frag = document.createDocumentFragment();
-    for (const item of visible) {
+    for (const item of slice) {
       frag.appendChild(buildCard(item));
     }
+
+    if (visible.length > slice.length) {
+      const moreWrap = document.createElement("div");
+      moreWrap.className = "load-more-wrap";
+      const moreBtn = document.createElement("button");
+      moreBtn.type = "button";
+      moreBtn.className = "btn btn-secondary";
+      moreBtn.textContent = `Show more (${slice.length} of ${visible.length})`;
+      moreBtn.addEventListener("click", () => {
+        state.visibleLimit += PAGE_SIZE;
+        renderFeed();
+      });
+      moreWrap.appendChild(moreBtn);
+      frag.appendChild(moreWrap);
+    }
+
     els.feedList.appendChild(frag);
   }
 
@@ -451,12 +549,14 @@
 
   els.searchInput.addEventListener("input", (e) => {
     state.search = e.target.value;
+    state.visibleLimit = PAGE_SIZE;
     els.clearSearch.hidden = state.search.length === 0;
     renderFeed();
   });
 
   els.clearSearch.addEventListener("click", () => {
     state.search = "";
+    state.visibleLimit = PAGE_SIZE;
     els.searchInput.value = "";
     els.clearSearch.hidden = true;
     els.searchInput.focus();
@@ -465,6 +565,7 @@
 
   els.showFullToggle.addEventListener("change", (e) => {
     state.showFull = Boolean(e.target.checked);
+    state.visibleLimit = PAGE_SIZE;
     renderFeed();
   });
 
@@ -472,7 +573,6 @@
     loadFeed();
   });
 
-  // Expose pure helpers for automated testing in Node/browser
   if (typeof window !== "undefined") {
     window.__HK_BADMINTON__ = {
       buildInquiryMessage,

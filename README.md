@@ -11,20 +11,22 @@ A simple, $0, mobile-first Progressive Web App (PWA) for browsing raw public Hon
 
 ## Sources
 
-### Active in v1 (Public Meetup Groups)
-All five public Hong Kong badminton Meetup groups are crawled politely via their public `/events/` pages (allowed by `meetup.com/robots.txt`):
+### Active Sources
+1. **今日有局 (`https://badminton.chiyik.com/`)** — Allowed by `robots.txt` (`Allow: /`). Provides current **Discuss.com.hk (`fid=823`)** badminton threads (linking directly to `https://www.discuss.com.hk/viewthread.php?tid=...` with Discuss signup reply & PM templates) plus community submissions.
+2. **去打波 GoDaBall (`https://godaball.com/`)** — Allowed by `robots.txt` (single homepage fetch per 3-hour run). Aggregates public HK badminton sessions across all 18 districts, capped at 21 days ahead.
+3. **Public Meetup Hong Kong Badminton Groups (6 active groups)** — Allowed by `meetup.com/robots.txt` via public `/events/` pages:
+   - Hong Kong Badminton Meetup Group (HKBMG) — `https://www.meetup.com/hongkong-badminton/events/`
+   - HK Happy Badminton Group — `https://www.meetup.com/hk-happy-badminton-group/events/`
+   - Badminton In HongKong (P.O.B.C.) — `https://www.meetup.com/p-o-b-c-in-hongkong-badminton/events/`
+   - Badminton Hong Kong - FUNMINTON CLUB — `https://www.meetup.com/hk-funminton-club/events/`
+   - Canadians X Badminton Hong Kong — `https://www.meetup.com/canadians-x-badminton-hong-kong/events/`
+   - Kowloon (TST) Badminton Meetup — `https://www.meetup.com/kowloon-tst-badminton-meetup/events/`
 
-1. **Hong Kong Badminton Meetup Group (HKBMG)** — `https://www.meetup.com/hongkong-badminton/events/`
-2. **HK Happy Badminton Group** — `https://www.meetup.com/hk-happy-badminton-group/events/`
-3. **Badminton In HongKong (P.O.B.C.)** — `https://www.meetup.com/p-o-b-c-in-hongkong-badminton/events/`
-4. **Badminton Hong Kong - FUNMINTON CLUB** — `https://www.meetup.com/hk-funminton-club/events/`
-5. **Canadians X Badminton Hong Kong** — `https://www.meetup.com/canadians-x-badminton-hong-kong/events/`
-
-### Discuss.com.hk (`fid=823` & `fid=281`) — Currently Blocked by Cloudflare
-- `https://www.discuss.com.hk/forumdisplay.php?fid=823` (羽毛球活動交流) and `fid=281` currently return **HTTP 403 Cloudflare Managed Challenge** (even on `/robots.txt`).
-- Per project policy, this crawler **never** bypasses anti-bot challenges, CAPTCHAs, or logins.
-- The Discuss HTML parser (`parse_discuss_forum_html`), Chinese date/year-rollover logic, deduplication by canonical thread ID (`tid`), fixture tests, and Discuss card actions (`Copy signup reply`, `Copy PM`, `Open thread`, optional `WhatsApp`) are already implemented and tested (`tests/test_parsers.py`).
-- A one-tap **Discuss ↗** link is included in the header so you can open `fid=823` directly in Safari.
+### Evaluated & Skipped Sources
+- **Discuss.com.hk direct (`fid=823` & `fid=281`)**: Direct requests return **HTTP 403 Cloudflare Managed Challenge** (including `/robots.txt`). Per policy we never bypass anti-bot protection. The direct Discuss parser (`parse_discuss_forum_html`) remains ready and fixture-tested; meanwhile current Discuss threads are surfaced via 今日有局 (`badminton.chiyik.com`), and a one-tap **Discuss ↗** link is in the header.
+- **羽毛球街場約戰 (`https://www.badmintonhk.com/`)**: Client-side Next.js + Firebase/Firestore app; public HTML contains no SSR game listings.
+- **Haudosi (`https://haudosi.com/`)**: Service suspended (`由於discuss禁止程式自動獲取活動更新，本服務暫時停止服務`) and only displays frozen historical rows.
+- **Inactive HK Meetup groups checked**: `big-baddie-badminton-band` and `happy-doubles-badminton` currently have `0` active upcoming events.
 
 ## Add to iPhone Home Screen
 
@@ -49,16 +51,9 @@ python3 -m http.server 8000 --directory site
 # Open http://localhost:8000
 ```
 
-To regenerate the PNG icons from `scripts/generate_icons.py`:
-
-```bash
-python3 scripts/generate_icons.py
-```
-
 ## Known Limitations
 
-- **Discuss.com.hk blocked:** Automated fetching is blocked by Cloudflare Managed Challenge (`HTTP 403`). If Discuss lifts Cloudflare protection in the future, run the crawler with `--enable-discuss` (and optionally `--require-discuss`).
-- **Private Meetup group descriptions:** HKBMG, HK Happy Badminton Group, and FUNMINTON CLUB are private Meetup groups; their public event pages expose titles, dates/times, RSVP counts, and event links, while descriptions/venues remain hidden behind login (shown as `null` rather than guessed).
-- **Recurring series cap:** Weekly recurring Meetup series (e.g. P.O.B.C. club practice scheduled 6 months ahead) are capped at 21 days ahead so the feed stays focused on near-term games.
-- **No normalization/translation:** Original titles are preserved verbatim so you can judge level, venue, and format directly.
+- **Private Meetup group descriptions:** HKBMG, HK Happy Badminton Group, and FUNMINTON CLUB keep descriptions/venues behind login; titles, dates/times, RSVP counts, and event links are shown publicly, and unknown fields stay `null`.
+- **GoDaBall contact links:** GoDaBall routes WhatsApp/FB contacts through `/contact/<id>`; we do not crawl `/contact/` or Facebook and instead link directly to each GoDaBall event page (`https://godaball.com/event/<id>`).
+- **Date window cap:** Recurring Meetup series and distant GoDaBall sessions are capped at 21 days ahead so the feed stays focused on near-term games.
 - **WhatsApp numbers:** Only extracted when an 8-digit Hong Kong number clearly appears near contact keywords (`WhatsApp`, `聯絡`, `報名`, `電話`, etc.). The WhatsApp button pre-fills the message and still requires you to tap Send in WhatsApp.

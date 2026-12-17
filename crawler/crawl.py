@@ -23,7 +23,9 @@ from crawler.parsers import (
     HK_TZ,
     deduplicate_listings,
     filter_and_sort_listings,
+    parse_chiyik_html,
     parse_discuss_forum_html,
+    parse_godaball_html,
     parse_meetup_events_html,
 )
 from crawler.sources import ALL_SOURCES, SourceConfig
@@ -123,7 +125,6 @@ class PoliteFetcher:
             elif status in (401, 403):
                 return False, f"robots.txt returned HTTP {status}"
             else:
-                # 404 or 4xx other than 401/403 means no robots restrictions
                 rp.allow_all = True
             self._robots[origin] = rp
 
@@ -181,23 +182,59 @@ def crawl_sources(
                 items = parse_meetup_events_html(html, src, fetched_at=now_hk)
             elif src.source_group == "discuss":
                 items = parse_discuss_forum_html(html, src, fetched_at=now_hk)
+            elif src.source_group == "chiyik":
+                items = parse_chiyik_html(html, src, fetched_at=now_hk)
+            elif src.source_group == "godaball":
+                items = parse_godaball_html(html, src, fetched_at=now_hk)
             else:
                 raise ValueError(f"Unknown source_group: {src.source_group}")
 
             all_raw_listings.extend(items)
-            print(f"[OK]   {src.id} ({src.label}): {len(items)} active listings")
-            source_reports.append(
-                {
-                    "id": src.id,
-                    "source_group": src.source_group,
-                    "label": src.label,
-                    "full_name": src.full_name,
-                    "url": src.url,
-                    "status": "ok",
-                    "count": len(items),
-                    "note": None,
-                }
-            )
+            if src.source_group == "chiyik":
+                d_cnt = sum(1 for x in items if x["source"] == "chiyik_discuss")
+                c_cnt = sum(1 for x in items if x["source"] == "chiyik_community")
+                print(
+                    f"[OK]   {src.id} ({src.label}): {len(items)} active listings "
+                    f"(discuss={d_cnt}, community={c_cnt})"
+                )
+                source_reports.append(
+                    {
+                        "id": "chiyik_discuss",
+                        "source_group": "discuss",
+                        "label": "Discuss (今日有局)",
+                        "full_name": "Discuss.com.hk threads mirrored via badminton.chiyik.com",
+                        "url": "https://badminton.chiyik.com/",
+                        "status": "ok",
+                        "count": d_cnt,
+                        "note": None,
+                    }
+                )
+                source_reports.append(
+                    {
+                        "id": "chiyik_community",
+                        "source_group": "chiyik",
+                        "label": "今日有局 · 投稿",
+                        "full_name": "Community submissions on badminton.chiyik.com",
+                        "url": "https://badminton.chiyik.com/",
+                        "status": "ok",
+                        "count": c_cnt,
+                        "note": None,
+                    }
+                )
+            else:
+                print(f"[OK]   {src.id} ({src.label}): {len(items)} active listings")
+                source_reports.append(
+                    {
+                        "id": src.id,
+                        "source_group": src.source_group,
+                        "label": src.label,
+                        "full_name": src.full_name,
+                        "url": src.url,
+                        "status": "ok",
+                        "count": len(items),
+                        "note": None,
+                    }
+                )
         except AntiBotBlockedError as exc:
             print(f"[BLOCK] {src.id} ({src.label}): {exc}", file=sys.stderr)
             source_reports.append(
@@ -230,7 +267,6 @@ def crawl_sources(
     deduped = deduplicate_listings(all_raw_listings)
     final_listings = filter_and_sort_listings(deduped, now_hk=now_hk)
 
-    # Compute post-dedupe counts per source for transparent UI/reporting
     counts_by_source: Dict[str, int] = {}
     for item in final_listings:
         sid = str(item["source"])
@@ -275,12 +311,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument(
         "--enable-discuss",
         action="store_true",
-        help="Attempt to crawl Discuss.com.hk sources (disabled by default due to Cloudflare).",
+        help="Attempt to crawl Discuss.com.hk directly (disabled by default due to Cloudflare).",
     )
     parser.add_argument(
         "--require-discuss",
         action="store_true",
-        help="Fail the run if Discuss returns zero listings.",
+        help="Fail the run if Discuss listings (direct or via 今日有局) equal zero.",
     )
     parser.add_argument(
         "--min-listings",

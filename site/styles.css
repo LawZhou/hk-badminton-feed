@@ -298,6 +298,27 @@ body {
   color: #1d4ed8;
 }
 
+.badge-source.godaball {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.badge-source.chiyik {
+  background: #f3e8ff;
+  color: #6b21a8;
+}
+
+.subsource-row .filter-pill {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+.load-more-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 6px 0 4px;
+}
+
 .badge-time {
   background: var(--surface-muted);
   color: var(--text);

@@ -9,13 +9,56 @@ from typing import List
 @dataclass(frozen=True)
 class SourceConfig:
     id: str
-    source_group: str  # "meetup" or "discuss"
+    source_group: str  # "discuss", "chiyik", "godaball", or "meetup"
     label: str
     full_name: str
     url: str
     enabled: bool = True
     disabled_reason: str = ""
 
+
+DISCUSS_SOURCES: List[SourceConfig] = [
+    SourceConfig(
+        id="discuss_823",
+        source_group="discuss",
+        label="Discuss · 羽毛球活動交流 (Direct)",
+        full_name="Discuss.com.hk 羽毛球活動交流 (fid=823)",
+        url="https://www.discuss.com.hk/forumdisplay.php?fid=823",
+        enabled=False,
+        disabled_reason=(
+            "Direct crawl blocked by Cloudflare Managed Challenge (HTTP 403); not bypassed by policy. "
+            "Current Discuss threads are included via 今日有局 (badminton.chiyik.com)."
+        ),
+    ),
+    SourceConfig(
+        id="discuss_281",
+        source_group="discuss",
+        label="Discuss · 羽毛球主版 (Direct)",
+        full_name="Discuss.com.hk 羽毛球 (fid=281)",
+        url="https://www.discuss.com.hk/forumdisplay.php?fid=281",
+        enabled=False,
+        disabled_reason=(
+            "Direct crawl blocked by Cloudflare Managed Challenge (HTTP 403); not bypassed by policy."
+        ),
+    ),
+]
+
+AGGREGATOR_SOURCES: List[SourceConfig] = [
+    SourceConfig(
+        id="chiyik",
+        source_group="chiyik",
+        label="今日有局",
+        full_name="今日有局 (badminton.chiyik.com — Discuss & community listings)",
+        url="https://badminton.chiyik.com/",
+    ),
+    SourceConfig(
+        id="godaball",
+        source_group="godaball",
+        label="去打波 GoDaBall",
+        full_name="去打波 GoDaBall (godaball.com)",
+        url="https://godaball.com/",
+    ),
+]
 
 MEETUP_SOURCES: List[SourceConfig] = [
     SourceConfig(
@@ -53,33 +96,13 @@ MEETUP_SOURCES: List[SourceConfig] = [
         full_name="Canadians X Badminton Hong Kong",
         url="https://www.meetup.com/canadians-x-badminton-hong-kong/events/",
     ),
-]
-
-DISCUSS_SOURCES: List[SourceConfig] = [
     SourceConfig(
-        id="discuss_823",
-        source_group="discuss",
-        label="Discuss · 羽毛球活動交流",
-        full_name="Discuss.com.hk 羽毛球活動交流 (fid=823)",
-        url="https://www.discuss.com.hk/forumdisplay.php?fid=823",
-        enabled=False,
-        disabled_reason=(
-            "Blocked by Cloudflare Managed Challenge (HTTP 403) on both robots.txt and forum pages; "
-            "not bypassed by policy. Parser is ready and tested with fixtures."
-        ),
-    ),
-    SourceConfig(
-        id="discuss_281",
-        source_group="discuss",
-        label="Discuss · 羽毛球主版",
-        full_name="Discuss.com.hk 羽毛球 (fid=281)",
-        url="https://www.discuss.com.hk/forumdisplay.php?fid=281",
-        enabled=False,
-        disabled_reason=(
-            "Blocked by Cloudflare Managed Challenge (HTTP 403) on both robots.txt and forum pages; "
-            "not bypassed by policy."
-        ),
+        id="meetup_kowloon_tst",
+        source_group="meetup",
+        label="Meetup · Kowloon TST",
+        full_name="Kowloon (TST) Badminton Meetup",
+        url="https://www.meetup.com/kowloon-tst-badminton-meetup/events/",
     ),
 ]
 
-ALL_SOURCES: List[SourceConfig] = DISCUSS_SOURCES + MEETUP_SOURCES
+ALL_SOURCES: List[SourceConfig] = DISCUSS_SOURCES + AGGREGATOR_SOURCES + MEETUP_SOURCES

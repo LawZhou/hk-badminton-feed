@@ -14,8 +14,10 @@ from crawler.parsers import (
     detect_is_full,
     extract_whatsapp_number,
     filter_and_sort_listings,
+    parse_chiyik_html,
     parse_chinese_or_raw_date,
     parse_discuss_forum_html,
+    parse_godaball_html,
     parse_meetup_events_html,
     stable_id,
 )
@@ -183,6 +185,68 @@ class TestDiscussParserAndDeduplication(unittest.TestCase):
         u2 = "https://www.discuss.com.hk/viewthread.php?tid=32100001"
         self.assertEqual(canonicalize_url(u1), canonicalize_url(u2))
         self.assertEqual(stable_id(canonicalize_url(u1)), "discuss:32100001")
+
+
+class TestChiyikAndGoDaBallParsers(unittest.TestCase):
+    def test_parse_chiyik_fixture(self) -> None:
+        src = SourceConfig(
+            id="chiyik",
+            source_group="chiyik",
+            label="今日有局",
+            full_name="今日有局",
+            url="https://badminton.chiyik.com/",
+        )
+        html = (FIXTURES / "chiyik_sample.html").read_text(encoding="utf-8")
+        items = parse_chiyik_html(html, src, fetched_at=REF_NOW)
+        self.assertEqual(len(items), 3)
+        by_id = {x["id"]: x for x in items}
+
+        d1 = by_id["discuss:32363470"]
+        self.assertEqual(d1["source"], "chiyik_discuss")
+        self.assertEqual(d1["source_group"], "discuss")
+        self.assertEqual(d1["url"], "https://www.discuss.com.hk/viewthread.php?tid=32363470")
+        self.assertEqual(d1["district"], "黃大仙")
+        self.assertEqual(d1["spots_open"], 2)
+        self.assertFalse(d1["is_full"])
+        self.assertIsNone(d1["whatsapp_number"])
+
+        d_full = by_id["discuss:32363471"]
+        self.assertTrue(d_full["is_full"])
+        self.assertEqual(d_full["spots_open"], 0)
+
+        sub = by_id["chiyik:abc-123"]
+        self.assertEqual(sub["source"], "chiyik_community")
+        self.assertEqual(sub["source_group"], "chiyik")
+        self.assertEqual(sub["url"], "https://badminton.chiyik.com/submission/abc-123")
+        self.assertEqual(sub["whatsapp_number"], "90001111")
+
+    def test_parse_godaball_fixture(self) -> None:
+        src = SourceConfig(
+            id="godaball",
+            source_group="godaball",
+            label="去打波 GoDaBall",
+            full_name="去打波 GoDaBall",
+            url="https://godaball.com/",
+        )
+        html = (FIXTURES / "godaball_sample.html").read_text(encoding="utf-8")
+        items = parse_godaball_html(html, src, fetched_at=REF_NOW, max_days=21)
+        # Distant 2027-03-10 event excluded by 21-day cap
+        self.assertEqual(len(items), 2)
+        by_id = {x["id"]: x for x in items}
+
+        g1 = by_id["godaball:70916"]
+        self.assertEqual(g1["url"], "https://godaball.com/event/70916")
+        self.assertEqual(g1["venue"], "坑口體育館")
+        self.assertEqual(g1["district"], "西貢")
+        self.assertIn("坑口體育館", g1["title"])
+        self.assertIn("初中–初高", g1["title"])
+        self.assertIn("$65", g1["title"])
+        self.assertFalse(g1["is_full"])
+        self.assertEqual(g1["spots_open"], 2)
+        self.assertIsNone(g1["whatsapp_number"])
+
+        g2 = by_id["godaball:70917"]
+        self.assertTrue(g2["is_full"])
 
 
 if __name__ == "__main__":
