@@ -24,6 +24,7 @@ from crawler.parsers import (
     stable_id,
 )
 from crawler.sources import SourceConfig
+from crawler.transit import estimate_transit_times
 
 FIXTURES = Path(__file__).parent / "fixtures"
 REF_NOW = datetime(2026, 12, 17, 21, 0, 0, tzinfo=HK_TZ)
@@ -285,6 +286,21 @@ class TestChiyikAndGoDaBallParsers(unittest.TestCase):
         self.assertEqual(b2["region"], "九龍")
         self.assertEqual(b2["district"], "深水埗")
         self.assertIn("單打", b2["title"])
+        self.assertIsNotNone(b2["transit_min"])
+
+    def test_transit_time_estimates(self) -> None:
+        # Ho Man Tin / Hung Hom is much closer to ONMANTIN than Sheung Wan
+        hmt = estimate_transit_times(venue="何文田體育館", district="九龍城")
+        self.assertIsNotNone(hmt)
+        self.assertLess(hmt["onmantin"], hmt["sheung_wan"])
+
+        # Sheung Wan Sports Centre is much closer to Sheung Wan than ONMANTIN
+        sw = estimate_transit_times(venue="上環體育館", district="中西區")
+        self.assertIsNotNone(sw)
+        self.assertLess(sw["sheung_wan"], sw["onmantin"])
+
+        # Unknown location returns None (no guessing)
+        self.assertIsNone(estimate_transit_times(venue=None, district=None, title="Palace One Club Session"))
 
 
 if __name__ == "__main__":

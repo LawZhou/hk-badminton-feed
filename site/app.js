@@ -3,6 +3,7 @@
 
   const PAGE_SIZE = 50;
   const DEFAULT_MAP_ORIGIN = "ONMANTIN, Ho Man Tin, Hong Kong";
+  const SHEUNG_WAN_MAP_ORIGIN = "Sheung Wan MTR Station, Hong Kong";
   const MAP_ORIGIN_STORAGE_KEY = "hk_badminton_map_origin";
 
   const QUICK_CHIPS = [
@@ -110,14 +111,14 @@
       .trim();
   }
 
-  function buildGoogleMapsRouteUrl(item) {
+  function buildGoogleMapsRouteUrl(item, originOverride) {
     const venueClean = cleanMapVenue(item.venue);
     const destCore = venueClean || item.district;
     if (!destCore) return null;
     const destination = /hong\s*kong|香港/i.test(destCore)
       ? destCore
       : `${destCore}, Hong Kong`;
-    const origin = getMapOrigin();
+    const origin = originOverride || getMapOrigin();
     return (
       "https://www.google.com/maps/dir/?api=1" +
       `&origin=${encodeURIComponent(origin)}` +
@@ -626,9 +627,6 @@
     article.appendChild(h2);
 
     if (item.region || item.district || item.venue) {
-      const venueRow = document.createElement("div");
-      venueRow.className = "card-venue-row";
-
       const venue = document.createElement("p");
       venue.className = "card-venue";
       const locParts = [];
@@ -636,21 +634,37 @@
       if (item.district && item.district !== item.region) locParts.push(item.district);
       if (item.venue) locParts.push(item.venue);
       venue.textContent = `📍 ${locParts.join(" · ")}`;
-      venueRow.appendChild(venue);
+      article.appendChild(venue);
 
-      const mapsUrl = buildGoogleMapsRouteUrl(item);
-      if (mapsUrl) {
-        const mapLink = document.createElement("a");
-        mapLink.className = "map-route-link";
-        mapLink.href = mapsUrl;
-        mapLink.target = "_blank";
-        mapLink.rel = "noopener noreferrer";
-        mapLink.title = `Google Maps route from ${getMapOrigin()}`;
-        mapLink.textContent = item.venue ? "🗺️ Route ↗" : "🗺️ Area ↗";
-        venueRow.appendChild(mapLink);
+      const onmantinUrl = buildGoogleMapsRouteUrl(item, getMapOrigin());
+      const sheungWanUrl = buildGoogleMapsRouteUrl(item, SHEUNG_WAN_MAP_ORIGIN);
+      const tMin = item.transit_min;
+      if (onmantinUrl && sheungWanUrl) {
+        const transitRow = document.createElement("div");
+        transitRow.className = "card-transit-row";
+
+        const onmLink = document.createElement("a");
+        onmLink.className = "map-route-link";
+        onmLink.href = onmantinUrl;
+        onmLink.target = "_blank";
+        onmLink.rel = "noopener noreferrer";
+        onmLink.title = `Google Maps transit route from ${getMapOrigin()}`;
+        const onmTime = tMin && typeof tMin.onmantin === "number" ? ` ~${tMin.onmantin}m` : "";
+        onmLink.textContent = `🚇 ONMANTIN${onmTime} ↗`;
+        transitRow.appendChild(onmLink);
+
+        const swLink = document.createElement("a");
+        swLink.className = "map-route-link";
+        swLink.href = sheungWanUrl;
+        swLink.target = "_blank";
+        swLink.rel = "noopener noreferrer";
+        swLink.title = `Google Maps transit route from ${SHEUNG_WAN_MAP_ORIGIN}`;
+        const swTime = tMin && typeof tMin.sheung_wan === "number" ? ` ~${tMin.sheung_wan}m` : "";
+        swLink.textContent = `🚇 Sheung Wan${swTime} ↗`;
+        transitRow.appendChild(swLink);
+
+        article.appendChild(transitRow);
       }
-
-      article.appendChild(venueRow);
     }
 
     // Direct source link shown clearly on every post card

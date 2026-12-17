@@ -13,6 +13,7 @@ from xml.etree import ElementTree as ET
 from zoneinfo import ZoneInfo
 
 from crawler.sources import SourceConfig
+from crawler.transit import estimate_transit_times
 
 HK_TZ = ZoneInfo("Asia/Hong_Kong")
 
@@ -651,6 +652,7 @@ def parse_meetup_events_html(
                 "venue": venue_name,
                 "district": district,
                 "region": region,
+                "transit_min": estimate_transit_times(venue=venue_name, district=district, title=raw_title),
                 "excerpt": make_excerpt(description, max_len=180),
             }
         )
@@ -745,6 +747,7 @@ def parse_chiyik_html(
                 "venue": venue_name,
                 "district": district,
                 "region": region,
+                "transit_min": estimate_transit_times(venue=venue_name, district=district, title=raw_title),
                 "excerpt": make_excerpt(raw_text, max_len=180),
             }
         )
@@ -893,6 +896,7 @@ def parse_godaball_html(
                 "venue": venue_name,
                 "district": district,
                 "region": region,
+                "transit_min": estimate_transit_times(venue=venue_name, district=district, title=title),
                 "excerpt": excerpt,
             }
         )
@@ -986,6 +990,7 @@ def parse_badmintonhk_sitemap_xml(
                 "venue": venue_name,
                 "district": district,
                 "region": region,
+                "transit_min": estimate_transit_times(venue=venue_name, district=district, title=title),
                 "excerpt": None,
             }
         )
@@ -1083,6 +1088,7 @@ def parse_discuss_forum_html(
                 "venue": None,
                 "district": district,
                 "region": region,
+                "transit_min": estimate_transit_times(district=district, title=title),
                 "excerpt": None,
             }
         )

@@ -415,19 +415,18 @@ body {
   word-break: break-word;
 }
 
-.card-venue-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 0 0 6px;
-}
-
 .card-venue {
-  margin: 0;
+  margin: 0 0 6px;
   font-size: 13px;
   color: var(--text-secondary);
-  min-width: 0;
+}
+
+.card-transit-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 7px;
 }
 
 .map-route-link {
