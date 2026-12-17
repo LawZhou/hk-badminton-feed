@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
-  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./styles.css?v=20261217b">
 </head>
 <body>
   <header class="app-header">
@@ -33,7 +33,7 @@
             class="pill-btn"
             aria-pressed="false"
             title="Show saved shortlist"
-          >☆ <span id="saved-count">0</span></button>
+          ><span id="saved-icon" aria-hidden="true">☆</span> <span id="saved-count">0</span></button>
           <a
             class="pill-link"
             href="https://www.discuss.com.hk/forumdisplay.php?fid=823"
@@ -115,14 +115,11 @@
           <button id="reset-filters-btn" type="button" class="reset-link" hidden>Reset</button>
         </div>
         <div class="status-right">
-          <label class="sort-wrap">
-            <span class="sr-only">Sort listings</span>
-            <select id="sort-select" class="sort-select" aria-label="Sort listings">
-              <option value="soonest">Sort: Soonest</option>
-              <option value="onmantin">Sort: Fastest ONMANTIN</option>
-              <option value="sheung_wan">Sort: Fastest Sheung Wan</option>
-            </select>
-          </label>
+          <select id="sort-select" class="sort-select" aria-label="Sort listings">
+            <option value="soonest">Sort: Soonest</option>
+            <option value="onmantin">Sort: Fastest ONMANTIN</option>
+            <option value="sheung_wan">Sort: Fastest Sheung Wan</option>
+          </select>
         </div>
       </div>
     </section>
@@ -137,6 +134,6 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-  <script src="./app.js" defer></script>
+  <script src="./app.js?v=20261217b" defer></script>
 </body>
 </html>

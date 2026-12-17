@@ -48,6 +48,19 @@ jobs:
           assert count >= 1, "games.json has 0 listings"
           '
 
+      - name: Stamp cache-busting asset version
+        run: |
+          python3 -c '
+          import os, re
+          from pathlib import Path
+          sha = os.environ.get("GITHUB_SHA", "dev")[:8]
+          p = Path("site/index.html")
+          html = p.read_text(encoding="utf-8")
+          html = re.sub(r"(\./(?:styles\.css|app\.js))(?:\?v=[^\"\x27]+)?", rf"\1?v={sha}", html)
+          p.write_text(html, encoding="utf-8")
+          print(f"Stamped asset version v={sha} in site/index.html")
+          '
+
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 

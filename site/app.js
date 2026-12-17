@@ -119,6 +119,7 @@
   const els = {
     updatedTime: document.getElementById("updated-time"),
     savedFilterBtn: document.getElementById("saved-filter-btn"),
+    savedIcon: document.getElementById("saved-icon"),
     savedCount: document.getElementById("saved-count"),
     refreshBtn: document.getElementById("refresh-btn"),
     searchInput: document.getElementById("search-input"),
@@ -567,8 +568,9 @@
     els.savedCount.textContent = String(activeSaved);
     els.savedFilterBtn.classList.toggle("active", state.savedOnly);
     els.savedFilterBtn.setAttribute("aria-pressed", state.savedOnly ? "true" : "false");
-    const starPrefix = state.savedOnly || activeSaved > 0 ? "★ " : "☆ ";
-    els.savedFilterBtn.firstChild.nodeValue = starPrefix;
+    if (els.savedIcon) {
+      els.savedIcon.textContent = state.savedOnly || activeSaved > 0 ? "★" : "☆";
+    }
   }
 
   function updateDrawerToggleUI() {
@@ -1334,12 +1336,16 @@
   }
 
   if (els.sortSelect) {
-    els.sortSelect.addEventListener("change", (e) => {
-      state.sortBy = e.target.value;
+    const handleSortChange = (e) => {
+      const nextSort = e.target.value;
+      if (state.sortBy === nextSort) return;
+      state.sortBy = nextSort;
       state.visibleLimit = PAGE_SIZE;
       persistPrefs({ showFull: state.showFull, sortBy: state.sortBy });
       renderFeed();
-    });
+    };
+    els.sortSelect.addEventListener("change", handleSortChange);
+    els.sortSelect.addEventListener("input", handleSortChange);
   }
 
   if (els.datePicker) {
