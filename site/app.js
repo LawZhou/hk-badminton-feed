@@ -111,7 +111,7 @@
       .trim();
   }
 
-  function buildGoogleMapsRouteUrl(item, originOverride) {
+  function buildGoogleMapsRouteUrl(item, originOverride, mode) {
     const venueClean = cleanMapVenue(item.venue);
     const destCore = venueClean || item.district;
     if (!destCore) return null;
@@ -119,12 +119,31 @@
       ? destCore
       : `${destCore}, Hong Kong`;
     const origin = originOverride || getMapOrigin();
+    const travelMode = mode === "walk" ? "walking" : "transit";
     return (
       "https://www.google.com/maps/dir/?api=1" +
       `&origin=${encodeURIComponent(origin)}` +
       `&destination=${encodeURIComponent(destination)}` +
-      "&travelmode=transit"
+      `&travelmode=${travelMode}`
     );
+  }
+
+  function formatTransitPill(originLabel, info) {
+    if (!info) return { text: `🚇 ${originLabel} ↗`, mode: null };
+    // Support both { minutes, mode } and legacy numeric values
+    const mins = typeof info === "number" ? info : info.minutes;
+    const mode = typeof info === "object" ? info.mode : null;
+    const minPart = typeof mins === "number" ? ` ~${mins}m` : "";
+    if (mode === "walk") {
+      return { text: `🚶 ${originLabel}${minPart} · Walk ↗`, mode };
+    }
+    if (mode === "mtr_bus") {
+      return { text: `🚇+🚌 ${originLabel}${minPart} · MTR+Bus ↗`, mode };
+    }
+    if (mode === "mtr") {
+      return { text: `🚇 ${originLabel}${minPart} · MTR ↗`, mode };
+    }
+    return { text: `🚇 ${originLabel}${minPart} ↗`, mode };
   }
 
   function formatDisplayUrl(rawUrl) {
@@ -636,31 +655,33 @@
       venue.textContent = `📍 ${locParts.join(" · ")}`;
       article.appendChild(venue);
 
-      const onmantinUrl = buildGoogleMapsRouteUrl(item, getMapOrigin());
-      const sheungWanUrl = buildGoogleMapsRouteUrl(item, SHEUNG_WAN_MAP_ORIGIN);
       const tMin = item.transit_min;
+      const onmInfo = tMin ? tMin.onmantin : null;
+      const swInfo = tMin ? tMin.sheung_wan : null;
+      const onmPill = formatTransitPill("ONMANTIN", onmInfo);
+      const swPill = formatTransitPill("Sheung Wan", swInfo);
+      const onmantinUrl = buildGoogleMapsRouteUrl(item, getMapOrigin(), onmPill.mode);
+      const sheungWanUrl = buildGoogleMapsRouteUrl(item, SHEUNG_WAN_MAP_ORIGIN, swPill.mode);
       if (onmantinUrl && sheungWanUrl) {
         const transitRow = document.createElement("div");
         transitRow.className = "card-transit-row";
 
         const onmLink = document.createElement("a");
-        onmLink.className = "map-route-link";
+        onmLink.className = `map-route-link${onmPill.mode ? ` mode-${onmPill.mode}` : ""}`;
         onmLink.href = onmantinUrl;
         onmLink.target = "_blank";
         onmLink.rel = "noopener noreferrer";
-        onmLink.title = `Google Maps transit route from ${getMapOrigin()}`;
-        const onmTime = tMin && typeof tMin.onmantin === "number" ? ` ~${tMin.onmantin}m` : "";
-        onmLink.textContent = `🚇 ONMANTIN${onmTime} ↗`;
+        onmLink.title = `Google Maps route from ${getMapOrigin()}`;
+        onmLink.textContent = onmPill.text;
         transitRow.appendChild(onmLink);
 
         const swLink = document.createElement("a");
-        swLink.className = "map-route-link";
+        swLink.className = `map-route-link${swPill.mode ? ` mode-${swPill.mode}` : ""}`;
         swLink.href = sheungWanUrl;
         swLink.target = "_blank";
         swLink.rel = "noopener noreferrer";
-        swLink.title = `Google Maps transit route from ${SHEUNG_WAN_MAP_ORIGIN}`;
-        const swTime = tMin && typeof tMin.sheung_wan === "number" ? ` ~${tMin.sheung_wan}m` : "";
-        swLink.textContent = `🚇 Sheung Wan${swTime} ↗`;
+        swLink.title = `Google Maps route from ${SHEUNG_WAN_MAP_ORIGIN}`;
+        swLink.textContent = swPill.text;
         transitRow.appendChild(swLink);
 
         article.appendChild(transitRow);

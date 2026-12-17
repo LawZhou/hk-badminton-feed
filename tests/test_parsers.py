@@ -289,15 +289,25 @@ class TestChiyikAndGoDaBallParsers(unittest.TestCase):
         self.assertIsNotNone(b2["transit_min"])
 
     def test_transit_time_estimates(self) -> None:
-        # Ho Man Tin / Hung Hom is much closer to ONMANTIN than Sheung Wan
+        # Ho Man Tin SC is walkable from ONMANTIN, MTR from Sheung Wan
         hmt = estimate_transit_times(venue="何文田體育館", district="九龍城")
         self.assertIsNotNone(hmt)
-        self.assertLess(hmt["onmantin"], hmt["sheung_wan"])
+        self.assertEqual(hmt["onmantin"]["mode"], "walk")
+        self.assertEqual(hmt["sheung_wan"]["mode"], "mtr")
+        self.assertLess(hmt["onmantin"]["minutes"], hmt["sheung_wan"]["minutes"])
 
-        # Sheung Wan Sports Centre is much closer to Sheung Wan than ONMANTIN
+        # Sheung Wan SC is walkable from Sheung Wan, MTR from ONMANTIN
         sw = estimate_transit_times(venue="上環體育館", district="中西區")
         self.assertIsNotNone(sw)
-        self.assertLess(sw["sheung_wan"], sw["onmantin"])
+        self.assertEqual(sw["sheung_wan"]["mode"], "walk")
+        self.assertEqual(sw["onmantin"]["mode"], "mtr")
+        self.assertLess(sw["sheung_wan"]["minutes"], sw["onmantin"]["minutes"])
+
+        # Shun Lee Estate SC / Aberdeen SC require MTR + Bus from both origins
+        sl = estimate_transit_times(venue="順利邨體育館", district="觀塘")
+        self.assertIsNotNone(sl)
+        self.assertEqual(sl["onmantin"]["mode"], "mtr_bus")
+        self.assertEqual(sl["sheung_wan"]["mode"], "mtr_bus")
 
         # Unknown location returns None (no guessing)
         self.assertIsNone(estimate_transit_times(venue=None, district=None, title="Palace One Club Session"))

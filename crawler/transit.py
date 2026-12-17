@@ -1,8 +1,11 @@
-"""Offline Hong Kong transit time estimator from ONMANTIN and Sheung Wan.
+"""Offline Hong Kong transit time & transport mode estimator from ONMANTIN and Sheung Wan.
 
-Uses known coordinates for HK badminton venues (with 18-district centroid fallback)
-and a calibrated MTR/bus transit + harbour-crossing model. Never guesses when
-neither venue nor district is known.
+Uses known coordinates for ~95+ HK badminton venues (with 18-district centroid fallback)
+and Hong Kong MTR stations to classify whether a trip needs:
+  - "walk"    (walkable from origin)
+  - "mtr"     (MTR directly near venue)
+  - "mtr_bus" (MTR plus bus/minibus/LRT transfer)
+Never guesses when neither venue nor district is known.
 """
 
 from __future__ import annotations
@@ -18,6 +21,99 @@ ORIGINS: Dict[str, Coord] = {
     "onmantin": (22.3091, 114.1827, False),    # ONMANTIN (朗賢峯), Ho Man Tin MTR
     "sheung_wan": (22.2866, 114.1516, True),   # Sheung Wan MTR Station
 }
+
+# Major Hong Kong MTR stations (lat, lng, is_hk_island) for MTR vs MTR+Bus classification
+_MTR_STATIONS: Tuple[Coord, ...] = (
+    # Island Line
+    (22.2813, 114.1289, True),  # Kennedy Town
+    (22.2840, 114.1356, True),  # HKU
+    (22.2858, 114.1427, True),  # Sai Ying Pun
+    (22.2866, 114.1516, True),  # Sheung Wan
+    (22.2819, 114.1582, True),  # Central
+    (22.2790, 114.1655, True),  # Admiralty
+    (22.2775, 114.1731, True),  # Wan Chai
+    (22.2818, 114.1753, True),  # Exhibition Centre
+    (22.2802, 114.1851, True),  # Causeway Bay
+    (22.2827, 114.1917, True),  # Tin Hau
+    (22.2881, 114.1935, True),  # Fortress Hill
+    (22.2909, 114.2007, True),  # North Point
+    (22.2879, 114.2097, True),  # Quarry Bay
+    (22.2846, 114.2165, True),  # Tai Koo
+    (22.2814, 114.2220, True),  # Sai Wan Ho
+    (22.2791, 114.2286, True),  # Shau Kei Wan
+    (22.2769, 114.2397, True),  # Heng Fa Chuen
+    (22.2643, 114.2371, True),  # Chai Wan
+    # South Island Line
+    (22.2481, 114.1681, True),  # Wong Chuk Hang
+    (22.2435, 114.1554, True),  # Lei Tung
+    (22.2425, 114.1490, True),  # South Horizons
+    # Tsuen Wan / Kwun Tong / Tuen Ma / Tung Chung / East Rail — Kowloon
+    (22.2976, 114.1722, False),  # Tsim Sha Tsui / East TST
+    (22.3049, 114.1717, False),  # Jordan
+    (22.3048, 114.1665, False),  # Austin
+    (22.3048, 114.1615, False),  # Kowloon
+    (22.3130, 114.1707, False),  # Yau Ma Tei
+    (22.3193, 114.1694, False),  # Mong Kok
+    (22.3222, 114.1728, False),  # Mong Kok East
+    (22.3246, 114.1683, False),  # Prince Edward
+    (22.3178, 114.1602, False),  # Olympic
+    (22.3268, 114.1536, False),  # Nam Cheong
+    (22.3308, 114.1622, False),  # Sham Shui Po
+    (22.3354, 114.1563, False),  # Cheung Sha Wan
+    (22.3373, 114.1483, False),  # Lai Chi Kok
+    (22.3379, 114.1376, False),  # Mei Foo
+    (22.3320, 114.1687, False),  # Shek Kip Mei
+    (22.3369, 114.1761, False),  # Kowloon Tong
+    (22.3029, 114.1816, False),  # Hung Hom
+    (22.3051, 114.1895, False),  # Whampoa
+    (22.3091, 114.1827, False),  # Ho Man Tin
+    (22.3173, 114.1877, False),  # To Kwa Wan
+    (22.3257, 114.1912, False),  # Sung Wong Toi
+    (22.3307, 114.1997, False),  # Kai Tak
+    (22.3381, 114.1872, False),  # Lok Fu
+    (22.3417, 114.1938, False),  # Wong Tai Sin
+    (22.3401, 114.2017, False),  # Diamond Hill
+    (22.3349, 114.2089, False),  # Choi Hung
+    (22.3235, 114.2141, False),  # Kowloon Bay
+    (22.3154, 114.2191, False),  # Ngau Tau Kok
+    (22.3122, 114.2264, False),  # Kwun Tong
+    (22.3067, 114.2330, False),  # Lam Tin
+    (22.2955, 114.2374, False),  # Yau Tong
+    # New Territories — TKO / Kwai Tsing / Tsuen Wan
+    (22.3043, 114.2525, False),  # Tiu Keng Leng
+    (22.3075, 114.2600, False),  # Tseung Kwan O
+    (22.2957, 114.2688, False),  # LOHAS Park
+    (22.3157, 114.2644, False),  # Hang Hau
+    (22.3226, 114.2582, False),  # Po Lam
+    (22.3571, 114.1279, False),  # Kwai Fong
+    (22.3633, 114.1311, False),  # Kwai Hing
+    (22.3705, 114.1251, False),  # Tai Wo Hau
+    (22.3736, 114.1178, False),  # Tsuen Wan
+    (22.3686, 114.1097, False),  # Tsuen Wan West
+    (22.3585, 114.1070, False),  # Tsing Yi
+    # New Territories — Sha Tin / Tai Po / North
+    (22.3646, 114.1707, False),  # Hin Keng
+    (22.3731, 114.1786, False),  # Tai Wai
+    (22.3747, 114.1862, False),  # Che Kung Temple
+    (22.3772, 114.1954, False),  # Sha Tin Wai
+    (22.3826, 114.1879, False),  # Sha Tin
+    (22.3829, 114.2036, False),  # City One
+    (22.3953, 114.1982, False),  # Fo Tan
+    (22.4176, 114.2259, False),  # Heng On
+    (22.4248, 114.2315, False),  # Ma On Shan
+    (22.4288, 114.2439, False),  # Wu Kai Sha
+    (22.4446, 114.1705, False),  # Tai Po Market
+    (22.4510, 114.1611, False),  # Tai Wo
+    (22.4921, 114.1387, False),  # Fanling
+    (22.5011, 114.1279, False),  # Sheung Shui
+    # New Territories — Tuen Mun / Yuen Long / Islands
+    (22.3952, 113.9731, False),  # Tuen Mun
+    (22.4117, 113.9788, False),  # Siu Hong
+    (22.4481, 114.0044, False),  # Tin Shui Wai
+    (22.4478, 114.0252, False),  # Long Ping
+    (22.4461, 114.0353, False),  # Yuen Long
+    (22.2892, 113.9416, False),  # Tung Chung
+)
 
 # Exact coordinates for major Hong Kong LCSD sports centres & community halls
 _VENUE_COORDS: Tuple[Tuple[re.Pattern, Coord], ...] = (
@@ -167,6 +263,17 @@ def _haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
     return 2.0 * r * math.asin(math.sqrt(a))
 
 
+def _nearest_mtr_km(dest: Coord) -> float:
+    best = 999.0
+    for st in _MTR_STATIONS:
+        if st[2] != dest[2]:
+            continue
+        d = _haversine_km(dest[0], dest[1], st[0], st[1])
+        if d < best:
+            best = d
+    return best
+
+
 def resolve_venue_coord(
     venue: Optional[str] = None,
     district: Optional[str] = None,
@@ -184,39 +291,58 @@ def resolve_venue_coord(
     return None
 
 
-def estimate_single_transit_minutes(origin: Coord, dest: Coord) -> int:
-    """Estimate realistic HK MTR/bus door-to-door transit time in minutes."""
+# Venues separated from nearby MTR by water/steep hills that realistically need a bus/minibus
+_FORCE_BUS_TRANSFER_RE = re.compile(
+    r"aberdeen|香港仔|yue\s+kwong\s+road|漁光道|stanley|赤柱|po\s+kong\s+village|蒲崗村道",
+    re.IGNORECASE,
+)
+
+
+def estimate_single_transit(
+    origin: Coord,
+    dest: Coord,
+    force_bus: bool = False,
+) -> Dict[str, object]:
+    """Estimate realistic HK door-to-door transit time and mode ('walk', 'mtr', 'mtr_bus')."""
     dist_km = _haversine_km(origin[0], origin[1], dest[0], dest[1])
     same_side = origin[2] == dest[2]
 
-    # Short walkable distance on the same side of the harbour
-    if same_side and dist_km < 0.85:
-        return max(5, int(round(dist_km / 0.075 + 2.5)))
+    # 1. Directly walkable from origin on the same side of the harbour (~<= 12-14 min walk)
+    if same_side and dist_km < 0.95:
+        walk_min = max(5, int(round(dist_km / 0.072 + 2.0)))
+        return {"minutes": walk_min, "mode": "walk"}
 
-    # Door-to-station + waiting + station-to-venue overhead
+    # 2. Check if destination is within walking distance of an MTR station
+    mtr_dist_km = _nearest_mtr_km(dest)
+    needs_bus = force_bus or mtr_dist_km > 0.85
+    mode = "mtr_bus" if needs_bus else "mtr"
+
     minutes = 10.0
     if dist_km <= 5.0:
         minutes += dist_km * 2.8
     else:
         minutes += 5.0 * 2.8 + (dist_km - 5.0) * 1.65
 
-    # Cross-harbour MTR tunnel / interchange overhead
     if not same_side:
         minutes += 6.0
+    if needs_bus:
+        minutes += 7.0
 
-    return max(6, int(round(minutes)))
+    return {"minutes": max(6, int(round(minutes))), "mode": mode}
 
 
 def estimate_transit_times(
     venue: Optional[str] = None,
     district: Optional[str] = None,
     title: Optional[str] = None,
-) -> Optional[Dict[str, int]]:
-    """Return estimated transit minutes from ONMANTIN and Sheung Wan, or None if unknown."""
+) -> Optional[Dict[str, Dict[str, object]]]:
+    """Return estimated transit minutes & mode from ONMANTIN and Sheung Wan, or None."""
     dest = resolve_venue_coord(venue=venue, district=district, title=title)
     if dest is None:
         return None
+    text = f"{venue or ''} {title or ''}"
+    force_bus = bool(_FORCE_BUS_TRANSFER_RE.search(text))
     return {
-        "onmantin": estimate_single_transit_minutes(ORIGINS["onmantin"], dest),
-        "sheung_wan": estimate_single_transit_minutes(ORIGINS["sheung_wan"], dest),
+        "onmantin": estimate_single_transit(ORIGINS["onmantin"], dest, force_bus=force_bus),
+        "sheung_wan": estimate_single_transit(ORIGINS["sheung_wan"], dest, force_bus=force_bus),
     }

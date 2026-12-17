@@ -448,6 +448,18 @@ body {
   transform: scale(0.97);
 }
 
+.map-route-link.mode-walk {
+  background: var(--accent-soft);
+  border-color: #b7e2cf;
+  color: var(--accent-strong);
+}
+
+.map-route-link.mode-mtr_bus {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #92400e;
+}
+
 .card-source-link {
   display: inline-block;
   max-width: 100%;
