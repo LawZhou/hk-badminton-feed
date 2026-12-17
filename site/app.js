@@ -2,6 +2,8 @@
   "use strict";
 
   const PAGE_SIZE = 50;
+  const DEFAULT_MAP_ORIGIN = "ONMANTIN, Ho Man Tin, Hong Kong";
+  const MAP_ORIGIN_STORAGE_KEY = "hk_badminton_map_origin";
 
   const QUICK_CHIPS = [
     { label: "初中", terms: ["初中", "lower-inter", "li-", "li/", "li ", " li", "li."] },
@@ -89,6 +91,39 @@
     const cleanNum = String(number).replace(/\D/g, "");
     const text = buildInquiryMessage(title);
     return `https://wa.me/852${cleanNum}?text=${encodeURIComponent(text)}`;
+  }
+
+  function getMapOrigin() {
+    try {
+      const saved = window.localStorage && window.localStorage.getItem(MAP_ORIGIN_STORAGE_KEY);
+      if (saved && saved.trim()) return saved.trim();
+    } catch (_) {
+      // Ignore storage access errors in private browsing
+    }
+    return DEFAULT_MAP_ORIGIN;
+  }
+
+  function cleanMapVenue(venue) {
+    if (!venue) return "";
+    return String(venue)
+      .replace(/^WiFi\s+Hotspot,\s*/i, "")
+      .trim();
+  }
+
+  function buildGoogleMapsRouteUrl(item) {
+    const venueClean = cleanMapVenue(item.venue);
+    const destCore = venueClean || item.district;
+    if (!destCore) return null;
+    const destination = /hong\s*kong|香港/i.test(destCore)
+      ? destCore
+      : `${destCore}, Hong Kong`;
+    const origin = getMapOrigin();
+    return (
+      "https://www.google.com/maps/dir/?api=1" +
+      `&origin=${encodeURIComponent(origin)}` +
+      `&destination=${encodeURIComponent(destination)}` +
+      "&travelmode=transit"
+    );
   }
 
   function formatDisplayUrl(rawUrl) {
@@ -591,6 +626,9 @@
     article.appendChild(h2);
 
     if (item.region || item.district || item.venue) {
+      const venueRow = document.createElement("div");
+      venueRow.className = "card-venue-row";
+
       const venue = document.createElement("p");
       venue.className = "card-venue";
       const locParts = [];
@@ -598,7 +636,21 @@
       if (item.district && item.district !== item.region) locParts.push(item.district);
       if (item.venue) locParts.push(item.venue);
       venue.textContent = `📍 ${locParts.join(" · ")}`;
-      article.appendChild(venue);
+      venueRow.appendChild(venue);
+
+      const mapsUrl = buildGoogleMapsRouteUrl(item);
+      if (mapsUrl) {
+        const mapLink = document.createElement("a");
+        mapLink.className = "map-route-link";
+        mapLink.href = mapsUrl;
+        mapLink.target = "_blank";
+        mapLink.rel = "noopener noreferrer";
+        mapLink.title = `Google Maps route from ${getMapOrigin()}`;
+        mapLink.textContent = item.venue ? "🗺️ Route ↗" : "🗺️ Area ↗";
+        venueRow.appendChild(mapLink);
+      }
+
+      article.appendChild(venueRow);
     }
 
     // Direct source link shown clearly on every post card
@@ -873,6 +925,7 @@
       buildDiscussReplyMessage,
       buildDiscussPmMessage,
       buildWhatsAppUrl,
+      buildGoogleMapsRouteUrl,
       formatDisplayUrl,
       QUICK_CHIPS,
     };
