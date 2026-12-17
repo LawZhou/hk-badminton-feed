@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>HK Badminton Feed</title>
+  <meta name="description" content="Mobile-first feed of raw public Hong Kong badminton game listings.">
+  <meta name="theme-color" content="#0f6b4b">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="HK Badminton">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand-row">
+        <div class="brand-title-wrap">
+          <img src="./icons/icon.svg" alt="" class="brand-icon" width="32" height="32">
+          <div>
+            <h1 class="brand-title">HK Badminton</h1>
+            <p id="updated-time" class="updated-time">Loading feed…</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <a
+            class="pill-link"
+            href="https://www.discuss.com.hk/forumdisplay.php?fid=823"
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Open Discuss 羽毛球活動交流 (fid=823) directly"
+          >Discuss ↗</a>
+          <button id="refresh-btn" type="button" class="icon-btn" aria-label="Reload feed" title="Reload feed">
+            ↻
+          </button>
+        </div>
+      </div>
+
+      <div class="search-wrap">
+        <input
+          id="search-input"
+          type="search"
+          inputmode="search"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="Search venue, level, date, group…"
+          aria-label="Search listings"
+        >
+        <button id="clear-search" type="button" class="clear-btn" aria-label="Clear search" hidden>×</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="main-wrap">
+    <section class="controls" aria-label="Filters">
+      <div id="source-filters" class="scroll-row" role="group" aria-label="Filter by source"></div>
+
+      <div id="keyword-chips" class="scroll-row chips-row" role="group" aria-label="Quick keyword filters"></div>
+
+      <div class="status-bar">
+        <span id="results-summary" class="results-summary">Loading…</span>
+        <label class="toggle-full">
+          <input id="show-full-toggle" type="checkbox">
+          <span>Show FULL / 已滿</span>
+          <span id="full-count-badge" class="muted-count"></span>
+        </label>
+      </div>
+    </section>
+
+    <section id="feed-list" class="feed-list" aria-live="polite"></section>
+
+    <details id="sources-panel" class="sources-panel">
+      <summary>Sources &amp; crawl status</summary>
+      <div id="sources-details" class="sources-details"></div>
+    </details>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,71 @@
+name: Crawl and Deploy HK Badminton Feed
+
+on:
+  schedule:
+    - cron: "0 */3 * * *"
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+
+permissions: {}
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run parser unit tests
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Crawl public badminton listings
+        run: python3 -m crawler.crawl --output site/games.json --min-listings 1
+
+      - name: Verify games.json is valid and non-empty
+        run: |
+          python3 -c '
+          import json
+          with open("site/games.json", encoding="utf-8") as f:
+              data = json.load(f)
+          count = len(data.get("listings", []))
+          gen = data.get("generated_at")
+          print(f"Verified games.json: {count} listings, generated_at={gen}")
+          assert count >= 1, "games.json has 0 listings"
+          '
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload static site artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "site"
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

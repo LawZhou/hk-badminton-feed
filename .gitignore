@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+.venv/
+*.tmp
+.env
+.env.*
+site/games.json
