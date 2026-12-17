@@ -78,7 +78,7 @@ class TestWhatsAppAndFullDetection(unittest.TestCase):
 
     def test_whatsapp_url_encoding(self) -> None:
         title = "Inter-Level: 18 Dec @ QES (2+2)"
-        msg = f"你好，我想問「{title}」仲有冇位？我想報名，唔該。"
+        msg = f"你好，我想報名「{title}」，請問還有名額嗎？謝謝。"
         url = f"https://wa.me/85290001111?text={quote(msg, safe='')}"
         self.assertTrue(url.startswith("https://wa.me/85290001111?text="))
         self.assertNotIn(" ", url)

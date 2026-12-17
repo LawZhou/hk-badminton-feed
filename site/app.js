@@ -76,15 +76,15 @@
   }
 
   function buildInquiryMessage(title) {
-    return `你好，我想問「${title}」仲有冇位？我想報名，唔該。`;
+    return `你好，我想報名「${title}」，請問還有名額嗎？謝謝。`;
   }
 
   function buildDiscussReplyMessage(title) {
-    return `你好，我想報名「${title}」+1，已PM電話，唔該。`;
+    return `你好，我想報名「${title}」，+1，謝謝。`;
   }
 
   function buildDiscussPmMessage(title) {
-    return `你好，我啱啱跟帖報名「${title}」，我電話係 ___，唔該。`;
+    return `你好，我想報名「${title}」，請問還有名額嗎？謝謝。`;
   }
 
   function buildWhatsAppUrl(number, title) {
