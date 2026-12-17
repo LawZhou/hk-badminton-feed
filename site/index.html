@@ -20,13 +20,20 @@
     <div class="header-inner">
       <div class="brand-row">
         <div class="brand-title-wrap">
-          <img src="./icons/icon.svg" alt="" class="brand-icon" width="32" height="32">
+          <img src="./icons/icon.svg" alt="" class="brand-icon" width="30" height="30">
           <div>
             <h1 class="brand-title">HK Badminton</h1>
             <p id="updated-time" class="updated-time">Loading feed…</p>
           </div>
         </div>
         <div class="header-actions">
+          <button
+            id="saved-filter-btn"
+            type="button"
+            class="pill-btn"
+            aria-pressed="false"
+            title="Show saved shortlist"
+          >☆ <span id="saved-count">0</span></button>
           <a
             class="pill-link"
             href="https://www.discuss.com.hk/forumdisplay.php?fid=823"
@@ -40,17 +47,26 @@
         </div>
       </div>
 
-      <div class="search-wrap">
-        <input
-          id="search-input"
-          type="search"
-          inputmode="search"
-          autocomplete="off"
-          spellcheck="false"
-          placeholder="Search venue, district, level, group…"
-          aria-label="Search listings"
-        >
-        <button id="clear-search" type="button" class="clear-btn" aria-label="Clear search" hidden>×</button>
+      <div class="search-row">
+        <div class="search-wrap">
+          <input
+            id="search-input"
+            type="search"
+            inputmode="search"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="Search venue, district, level…"
+            aria-label="Search listings"
+          >
+          <button id="clear-search" type="button" class="clear-btn" aria-label="Clear search" hidden>×</button>
+        </div>
+        <button
+          id="filters-toggle-btn"
+          type="button"
+          class="filters-toggle-btn"
+          aria-expanded="false"
+          aria-controls="filters-drawer"
+        >Filters<span id="filters-badge" class="filters-badge" hidden></span></button>
       </div>
     </div>
   </header>
@@ -62,26 +78,55 @@
 
       <div class="filter-bar-row">
         <div id="date-filters" class="scroll-row" role="group" aria-label="Filter by date"></div>
-        <label class="date-picker-pill" title="Pick a specific date">
+        <label class="date-icon-btn" title="Pick a specific date">
+          <span aria-hidden="true">📅</span>
           <input id="date-picker" type="date" aria-label="Pick specific date">
         </label>
       </div>
 
-      <div id="region-filters" class="scroll-row" role="group" aria-label="Filter by Hong Kong region"></div>
-      <div id="district-filters" class="scroll-row subsource-row" role="group" aria-label="Filter by district" hidden></div>
+      <div id="active-filter-pills" class="scroll-row active-summary-row" hidden></div>
 
-      <div id="keyword-chips" class="scroll-row chips-row" role="group" aria-label="Quick keyword filters"></div>
+      <div id="filters-drawer" class="filters-drawer" hidden>
+        <div class="drawer-section">
+          <span class="drawer-label">Time of day</span>
+          <div id="time-filters" class="scroll-row" role="group" aria-label="Filter by time of day"></div>
+        </div>
+
+        <div class="drawer-section">
+          <span class="drawer-label">Region &amp; district</span>
+          <div id="region-filters" class="scroll-row" role="group" aria-label="Filter by Hong Kong region"></div>
+          <div id="district-filters" class="scroll-row subsource-row" role="group" aria-label="Filter by district" hidden></div>
+        </div>
+
+        <div class="drawer-section">
+          <span class="drawer-label">Quick keywords</span>
+          <div id="keyword-chips" class="scroll-row chips-row" role="group" aria-label="Quick keyword filters"></div>
+        </div>
+
+        <div class="drawer-footer">
+          <label class="toggle-full">
+            <input id="show-full-toggle" type="checkbox">
+            <span>Show FULL / 已滿</span>
+            <span id="full-count-badge" class="muted-count"></span>
+          </label>
+        </div>
+      </div>
 
       <div class="status-bar">
         <div class="status-left">
           <span id="results-summary" class="results-summary">Loading…</span>
           <button id="reset-filters-btn" type="button" class="reset-link" hidden>Reset</button>
         </div>
-        <label class="toggle-full">
-          <input id="show-full-toggle" type="checkbox">
-          <span>Show FULL / 已滿</span>
-          <span id="full-count-badge" class="muted-count"></span>
-        </label>
+        <div class="status-right">
+          <label class="sort-wrap">
+            <span class="sr-only">Sort listings</span>
+            <select id="sort-select" class="sort-select" aria-label="Sort listings">
+              <option value="soonest">Sort: Soonest</option>
+              <option value="onmantin">Sort: Fastest ONMANTIN</option>
+              <option value="sheung_wan">Sort: Fastest Sheung Wan</option>
+            </select>
+          </label>
+        </div>
       </div>
     </section>
 

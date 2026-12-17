@@ -5,6 +5,8 @@
   const DEFAULT_MAP_ORIGIN = "ONMANTIN, Ho Man Tin, Hong Kong";
   const SHEUNG_WAN_MAP_ORIGIN = "Sheung Wan MTR Station, Hong Kong";
   const MAP_ORIGIN_STORAGE_KEY = "hk_badminton_map_origin";
+  const SAVED_STORAGE_KEY = "hk_badminton_saved_ids";
+  const PREFS_STORAGE_KEY = "hk_badminton_prefs";
 
   const QUICK_CHIPS = [
     { label: "初中", terms: ["初中", "lower-inter", "li-", "li/", "li ", " li", "li."] },
@@ -25,39 +27,117 @@
     { key: "chiyik", label: "今日有局" },
   ];
 
+  const GROUP_PRIORITY = {
+    discuss: 0,
+    meetup: 1,
+    chiyik: 2,
+    godaball: 3,
+    badmintonhk: 4,
+  };
+
   const REGION_ORDER = [
     { key: "港島", label: "港島 HK Island" },
     { key: "九龍", label: "九龍 Kowloon" },
     { key: "新界", label: "新界 NT" },
   ];
 
+  const TIME_SLOTS = [
+    { key: "all", label: "Any time" },
+    { key: "morning", label: "🌅 Morning (<12)" },
+    { key: "afternoon", label: "☀️ Afternoon (12–18)" },
+    { key: "evening", label: "🌙 Evening (18+)" },
+  ];
+
+  function loadSavedIds() {
+    try {
+      const raw = window.localStorage && window.localStorage.getItem(SAVED_STORAGE_KEY);
+      if (raw) {
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr)) return new Set(arr.map(String));
+      }
+    } catch (_) {
+      // Ignore storage errors
+    }
+    return new Set();
+  }
+
+  function persistSavedIds(setObj) {
+    try {
+      if (window.localStorage) {
+        window.localStorage.setItem(SAVED_STORAGE_KEY, JSON.stringify(Array.from(setObj)));
+      }
+    } catch (_) {
+      // Ignore storage errors
+    }
+  }
+
+  function loadPrefs() {
+    try {
+      const raw = window.localStorage && window.localStorage.getItem(PREFS_STORAGE_KEY);
+      if (raw) return JSON.parse(raw) || {};
+    } catch (_) {
+      // Ignore storage errors
+    }
+    return {};
+  }
+
+  function persistPrefs(prefs) {
+    try {
+      if (window.localStorage) {
+        window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
+      }
+    } catch (_) {
+      // Ignore storage errors
+    }
+  }
+
+  const initialPrefs = loadPrefs();
+
   const state = {
     data: null,
+    liveListings: [],
+    slotCounts: new Map(),
     search: "",
-    sourceGroup: "all", // "all" | "discuss" | "meetup" | "godaball" | "chiyik"
+    sourceGroup: "all",
     subSource: "all",
-    dateFilter: "all", // "all" | "today" | "tomorrow" | "weekend" | "YYYY-MM-DD"
-    region: "all", // "all" | "港島" | "九龍" | "新界"
+    dateFilter: "all",
+    timeSlot: "all",
+    region: "all",
     district: "all",
     activeChip: null,
-    showFull: false,
+    savedOnly: false,
+    savedIds: loadSavedIds(),
+    showFull: Boolean(initialPrefs.showFull),
+    sortBy:
+      initialPrefs.sortBy === "onmantin" || initialPrefs.sortBy === "sheung_wan"
+        ? initialPrefs.sortBy
+        : "soonest",
+    drawerOpen: false,
     visibleLimit: PAGE_SIZE,
   };
 
   const els = {
     updatedTime: document.getElementById("updated-time"),
+    savedFilterBtn: document.getElementById("saved-filter-btn"),
+    savedCount: document.getElementById("saved-count"),
     refreshBtn: document.getElementById("refresh-btn"),
     searchInput: document.getElementById("search-input"),
     clearSearch: document.getElementById("clear-search"),
+    filtersToggleBtn: document.getElementById("filters-toggle-btn"),
+    filtersBadge: document.getElementById("filters-badge"),
+    filtersDrawer: document.getElementById("filters-drawer"),
+    activeFilterPills: document.getElementById("active-filter-pills"),
     sourceFilters: document.getElementById("source-filters"),
     subsourceFilters: document.getElementById("subsource-filters"),
     dateFilters: document.getElementById("date-filters"),
     datePicker: document.getElementById("date-picker"),
+    timeFilters: document.getElementById("time-filters"),
     regionFilters: document.getElementById("region-filters"),
     districtFilters: document.getElementById("district-filters"),
     keywordChips: document.getElementById("keyword-chips"),
     resultsSummary: document.getElementById("results-summary"),
     resetFiltersBtn: document.getElementById("reset-filters-btn"),
+    sortSelect: document.getElementById("sort-select"),
     showFullToggle: document.getElementById("show-full-toggle"),
     fullCountBadge: document.getElementById("full-count-badge"),
     feedList: document.getElementById("feed-list"),
@@ -99,7 +179,7 @@
       const saved = window.localStorage && window.localStorage.getItem(MAP_ORIGIN_STORAGE_KEY);
       if (saved && saved.trim()) return saved.trim();
     } catch (_) {
-      // Ignore storage access errors in private browsing
+      // Ignore storage access errors
     }
     return DEFAULT_MAP_ORIGIN;
   }
@@ -129,21 +209,27 @@
   }
 
   function formatTransitPill(originLabel, info) {
-    if (!info) return { text: `🚇 ${originLabel} ↗`, mode: null };
-    // Support both { minutes, mode } and legacy numeric values
+    if (!info) return { text: `🚇 ${originLabel} ↗`, mode: null, minutes: null };
     const mins = typeof info === "number" ? info : info.minutes;
     const mode = typeof info === "object" ? info.mode : null;
     const minPart = typeof mins === "number" ? ` ~${mins}m` : "";
     if (mode === "walk") {
-      return { text: `🚶 ${originLabel}${minPart} · Walk ↗`, mode };
+      return { text: `🚶 ${originLabel}${minPart} · Walk ↗`, mode, minutes: mins };
     }
     if (mode === "mtr_bus") {
-      return { text: `🚇+🚌 ${originLabel}${minPart} · MTR+Bus ↗`, mode };
+      return { text: `🚇+🚌 ${originLabel}${minPart} · MTR+Bus ↗`, mode, minutes: mins };
     }
     if (mode === "mtr") {
-      return { text: `🚇 ${originLabel}${minPart} · MTR ↗`, mode };
+      return { text: `🚇 ${originLabel}${minPart} · MTR ↗`, mode, minutes: mins };
     }
-    return { text: `🚇 ${originLabel}${minPart} ↗`, mode };
+    return { text: `🚇 ${originLabel}${minPart} ↗`, mode, minutes: mins };
+  }
+
+  function getTransitMinutes(item, originKey) {
+    const t = item.transit_min && item.transit_min[originKey];
+    if (typeof t === "number") return t;
+    if (t && typeof t.minutes === "number") return t.minutes;
+    return null;
   }
 
   function formatDisplayUrl(rawUrl) {
@@ -154,46 +240,44 @@
     try {
       cleaned = decodeURIComponent(cleaned);
     } catch (_) {
-      // Keep raw string if malformed percent-encoding
+      // Keep raw string
     }
     return cleaned;
   }
 
-  function getHktDateString(dateObj) {
+  function getHktNowParts(nowDate) {
     const parts = new Intl.DateTimeFormat("en-CA", {
       timeZone: "Asia/Hong_Kong",
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
-    }).formatToParts(dateObj);
+      hour: "2-digit",
+      hour12: false,
+    }).formatToParts(nowDate || new Date());
     const map = {};
     for (const p of parts) map[p.type] = p.value;
-    return `${map.year}-${map.month}-${map.day}`;
+    const hour = parseInt(map.hour, 10) % 24;
+    return {
+      isoDate: `${map.year}-${map.month}-${map.day}`,
+      hour,
+    };
   }
 
   function addDaysToIsoDate(isoDate, days) {
     const dt = new Date(`${isoDate}T12:00:00+08:00`);
     dt.setUTCDate(dt.getUTCDate() + days);
-    return getHktDateString(dt);
+    return getHktNowParts(dt).isoDate;
   }
 
   function getHktTodayIso() {
-    if (state.data && state.data.generated_at) {
-      const m = String(state.data.generated_at).match(/^(\d{4}-\d{2}-\d{2})/);
-      if (m) return m[1];
-    }
-    return getHktDateString(new Date());
+    return getHktNowParts(new Date()).isoDate;
   }
 
   function getUpcomingWeekendDates(todayIso) {
     const dt = new Date(`${todayIso}T12:00:00+08:00`);
-    const dayOfWeek = dt.getUTCDay(); // 0=Sun, 6=Sat (at 12:00 HKT == 04:00 UTC same day)
-    if (dayOfWeek === 6) {
-      return [todayIso, addDaysToIsoDate(todayIso, 1)];
-    }
-    if (dayOfWeek === 0) {
-      return [todayIso];
-    }
+    const dayOfWeek = dt.getUTCDay();
+    if (dayOfWeek === 6) return [todayIso, addDaysToIsoDate(todayIso, 1)];
+    if (dayOfWeek === 0) return [todayIso];
     const daysToSat = 6 - dayOfWeek;
     return [addDaysToIsoDate(todayIso, daysToSat), addDaysToIsoDate(todayIso, daysToSat + 1)];
   }
@@ -207,6 +291,54 @@
       day: "numeric",
       month: "short",
     }).format(dt);
+  }
+
+  function isListingLive(item, nowDate) {
+    const now = nowDate || new Date();
+    const { isoDate: todayHkt, hour: hourHkt } = getHktNowParts(now);
+
+    if (item.event_datetime) {
+      const startMs = Date.parse(item.event_datetime);
+      if (!Number.isNaN(startMs) && startMs < now.getTime() - 30 * 60 * 1000) {
+        return false;
+      }
+      return true;
+    }
+
+    if (item.event_date) {
+      if (item.event_date < todayHkt) return false;
+      if (item.event_date === todayHkt && hourHkt >= 21) return false;
+    }
+    return true;
+  }
+
+  function getStartHourHkt(item) {
+    if (!item.event_datetime) return null;
+    const m = String(item.event_datetime).match(/T(\d{2}):/);
+    return m ? parseInt(m[1], 10) : null;
+  }
+
+  function getSlotKey(item) {
+    if (!item.venue || !item.event_date) return null;
+    const hr = getStartHourHkt(item);
+    if (hr === null) return null;
+    return `${cleanMapVenue(item.venue).toLowerCase()}|${item.event_date}|${hr}`;
+  }
+
+  function recomputeLiveData() {
+    const raw = (state.data && state.data.listings) || [];
+    const now = new Date();
+    state.liveListings = raw.filter((item) => isListingLive(item, now));
+
+    // Count cross-listing overlap at same (venue, date, start_hour)
+    const counts = new Map();
+    for (const item of state.liveListings) {
+      if (item.is_full) continue;
+      const key = getSlotKey(item);
+      if (!key) continue;
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    state.slotCounts = counts;
   }
 
   async function copyText(text, label) {
@@ -254,7 +386,7 @@
   function formatDateBadge(item) {
     if (item.event_time_text) return item.event_time_text;
     if (item.event_date) {
-      return formatShortDayPill(item.event_date);
+      return `${formatShortDayPill(item.event_date)} · Time on site`;
     }
     return "Date in title";
   }
@@ -287,7 +419,18 @@
     return evDate === state.dateFilter;
   }
 
+  function matchesTimeSlot(item) {
+    if (state.timeSlot === "all") return true;
+    const hr = getStartHourHkt(item);
+    if (hr === null) return false;
+    if (state.timeSlot === "morning") return hr < 12;
+    if (state.timeSlot === "afternoon") return hr >= 12 && hr < 18;
+    if (state.timeSlot === "evening") return hr >= 18;
+    return true;
+  }
+
   function matchesFilters(item, includeFull) {
+    if (state.savedOnly && !state.savedIds.has(item.id)) return false;
     if (!includeFull && item.is_full) return false;
     if (state.sourceGroup !== "all" && item.source_group !== state.sourceGroup) return false;
     if (
@@ -298,6 +441,7 @@
       return false;
     }
     if (!matchesDateFilter(item)) return false;
+    if (!matchesTimeSlot(item)) return false;
     if (state.region !== "all" && item.region !== state.region) return false;
     if (state.region !== "all" && state.district !== "all" && item.district !== state.district) {
       return false;
@@ -324,15 +468,64 @@
     return true;
   }
 
+  function compareSoonest(a, b) {
+    const aDay = a.event_date || "9999-99-99";
+    const bDay = b.event_date || "9999-99-99";
+    if (aDay !== bDay) return aDay < bDay ? -1 : 1;
+
+    const aTimed = a.event_datetime ? 0 : 1;
+    const bTimed = b.event_datetime ? 0 : 1;
+    if (aTimed !== bTimed) return aTimed - bTimed;
+
+    if (a.event_datetime && b.event_datetime && a.event_datetime !== b.event_datetime) {
+      return a.event_datetime < b.event_datetime ? -1 : 1;
+    }
+
+    const ap = GROUP_PRIORITY[a.source_group] ?? 9;
+    const bp = GROUP_PRIORITY[b.source_group] ?? 9;
+    if (ap !== bp) return ap - bp;
+
+    return String(a.id || "").localeCompare(String(b.id || ""));
+  }
+
+  function sortListings(list) {
+    const copy = list.slice();
+    if (state.sortBy === "onmantin" || state.sortBy === "sheung_wan") {
+      const originKey = state.sortBy;
+      copy.sort((a, b) => {
+        const am = getTransitMinutes(a, originKey);
+        const bm = getTransitMinutes(b, originKey);
+        const aVal = am === null ? 9999 : am;
+        const bVal = bm === null ? 9999 : bm;
+        if (aVal !== bVal) return aVal - bVal;
+        return compareSoonest(a, b);
+      });
+      return copy;
+    }
+    copy.sort(compareSoonest);
+    return copy;
+  }
+
+  function getActiveDrawerFilterCount() {
+    let n = 0;
+    if (state.timeSlot !== "all") n += 1;
+    if (state.region !== "all") n += 1;
+    if (state.activeChip !== null) n += 1;
+    if (state.showFull) n += 1;
+    return n;
+  }
+
   function hasActiveFilters() {
     return (
       state.search.trim().length > 0 ||
       state.sourceGroup !== "all" ||
       state.subSource !== "all" ||
       state.dateFilter !== "all" ||
+      state.timeSlot !== "all" ||
       state.region !== "all" ||
       state.district !== "all" ||
-      state.activeChip !== null
+      state.activeChip !== null ||
+      state.savedOnly
     );
   }
 
@@ -341,9 +534,11 @@
     state.sourceGroup = "all";
     state.subSource = "all";
     state.dateFilter = "all";
+    state.timeSlot = "all";
     state.region = "all";
     state.district = "all";
     state.activeChip = null;
+    state.savedOnly = false;
     state.visibleLimit = PAGE_SIZE;
     els.searchInput.value = "";
     els.clearSearch.hidden = true;
@@ -357,15 +552,124 @@
     renderFeed();
   }
 
-  function renderSourceFilters() {
-    els.sourceFilters.innerHTML = "";
-    const listings = state.data ? state.data.listings : [];
-    const groupCounts = {};
-    for (const item of listings) {
-      groupCounts[item.source_group] = (groupCounts[item.source_group] || 0) + 1;
+  function getCountPool() {
+    return state.showFull
+      ? state.liveListings
+      : state.liveListings.filter((item) => !item.is_full);
+  }
+
+  function updateSavedButton() {
+    if (!els.savedFilterBtn || !els.savedCount) return;
+    const liveIds = new Set(state.liveListings.map((x) => x.id));
+    let activeSaved = 0;
+    for (const id of state.savedIds) {
+      if (liveIds.has(id)) activeSaved += 1;
+    }
+    els.savedCount.textContent = String(activeSaved);
+    els.savedFilterBtn.classList.toggle("active", state.savedOnly);
+    els.savedFilterBtn.setAttribute("aria-pressed", state.savedOnly ? "true" : "false");
+    const starPrefix = state.savedOnly || activeSaved > 0 ? "★ " : "☆ ";
+    els.savedFilterBtn.firstChild.nodeValue = starPrefix;
+  }
+
+  function updateDrawerToggleUI() {
+    const count = getActiveDrawerFilterCount();
+    if (els.filtersToggleBtn) {
+      els.filtersToggleBtn.setAttribute("aria-expanded", state.drawerOpen ? "true" : "false");
+      els.filtersToggleBtn.classList.toggle("has-active", count > 0);
+    }
+    if (els.filtersBadge) {
+      els.filtersBadge.hidden = count === 0;
+      els.filtersBadge.textContent = String(count);
+    }
+    if (els.filtersDrawer) {
+      els.filtersDrawer.hidden = !state.drawerOpen;
+    }
+    renderActiveFilterPills();
+  }
+
+  function renderActiveFilterPills() {
+    if (!els.activeFilterPills) return;
+    els.activeFilterPills.innerHTML = "";
+    if (state.drawerOpen) {
+      els.activeFilterPills.hidden = true;
+      return;
     }
 
-    const pills = [{ key: "all", label: `All (${listings.length})` }];
+    const pills = [];
+    if (state.timeSlot !== "all") {
+      const slot = TIME_SLOTS.find((t) => t.key === state.timeSlot);
+      pills.push({
+        label: `${slot ? slot.label : state.timeSlot} ×`,
+        onClear: () => {
+          state.timeSlot = "all";
+          renderAllControls();
+          renderFeed();
+        },
+      });
+    }
+    if (state.region !== "all") {
+      const loc = state.district !== "all" ? `${state.region} · ${state.district}` : state.region;
+      pills.push({
+        label: `${loc} ×`,
+        onClear: () => {
+          state.region = "all";
+          state.district = "all";
+          renderAllControls();
+          renderFeed();
+        },
+      });
+    }
+    if (state.activeChip) {
+      pills.push({
+        label: `${state.activeChip} ×`,
+        onClear: () => {
+          state.activeChip = null;
+          renderAllControls();
+          renderFeed();
+        },
+      });
+    }
+    if (state.showFull) {
+      pills.push({
+        label: "Including FULL ×",
+        onClear: () => {
+          state.showFull = false;
+          els.showFullToggle.checked = false;
+          persistPrefs({ showFull: state.showFull, sortBy: state.sortBy });
+          renderAllControls();
+          renderFeed();
+        },
+      });
+    }
+
+    if (pills.length === 0) {
+      els.activeFilterPills.hidden = true;
+      return;
+    }
+
+    els.activeFilterPills.hidden = false;
+    for (const p of pills) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "active-chip-pill";
+      btn.textContent = p.label;
+      btn.addEventListener("click", p.onClear);
+      els.activeFilterPills.appendChild(btn);
+    }
+  }
+
+  function renderSourceFilters() {
+    els.sourceFilters.innerHTML = "";
+    const pool = getCountPool();
+    const groupCounts = {};
+    const subCounts = {};
+    for (const item of pool) {
+      groupCounts[item.source_group] = (groupCounts[item.source_group] || 0) + 1;
+      subCounts[item.source] = (subCounts[item.source] || 0) + 1;
+    }
+
+    const pills = [{ key: "all", label: `All (${pool.length})` }];
     for (const g of GROUP_ORDER) {
       const cnt = groupCounts[g.key] || 0;
       if (cnt > 0) {
@@ -392,7 +696,7 @@
       els.subsourceFilters.innerHTML = "";
       if (state.sourceGroup === "meetup" && state.data) {
         const meetupSources = (state.data.sources || []).filter(
-          (s) => s.source_group === "meetup" && s.status === "ok" && s.count > 0
+          (s) => s.source_group === "meetup" && s.status === "ok" && (subCounts[s.id] || 0) > 0
         );
         if (meetupSources.length > 1) {
           els.subsourceFilters.hidden = false;
@@ -400,7 +704,7 @@
           const subPills = [{ id: "all", label: `All Meetup (${totalMeetup})` }];
           for (const s of meetupSources) {
             const shortLabel = s.label.replace(/^Meetup · /, "");
-            subPills.push({ id: s.id, label: `${shortLabel} (${s.count})` });
+            subPills.push({ id: s.id, label: `${shortLabel} (${subCounts[s.id] || 0})` });
           }
           for (const sp of subPills) {
             const btn = document.createElement("button");
@@ -427,13 +731,13 @@
   function renderDateFilters() {
     if (!els.dateFilters) return;
     els.dateFilters.innerHTML = "";
-    const listings = state.data ? state.data.listings : [];
+    const pool = getCountPool();
     const todayIso = getHktTodayIso();
     const tomorrowIso = addDaysToIsoDate(todayIso, 1);
     const weekendDates = getUpcomingWeekendDates(todayIso);
 
     const byDate = {};
-    for (const item of listings) {
+    for (const item of pool) {
       if (item.event_date) {
         byDate[item.event_date] = (byDate[item.event_date] || 0) + 1;
       }
@@ -448,12 +752,11 @@
     const upcomingDates = Object.keys(byDate)
       .filter((d) => d > tomorrowIso)
       .sort()
-      .slice(0, 8);
+      .slice(0, 7);
     for (const d of upcomingDates) {
       pills.push({ key: d, label: `${formatShortDayPill(d)} (${byDate[d]})` });
     }
 
-    // If user picked a custom date via calendar picker not in quick pills, show it
     const isCustomDate =
       /^\d{4}-\d{2}-\d{2}$/.test(state.dateFilter) &&
       !pills.some((p) => p.key === state.dateFilter);
@@ -485,13 +788,32 @@
     }
   }
 
+  function renderTimeFilters() {
+    if (!els.timeFilters) return;
+    els.timeFilters.innerHTML = "";
+    for (const slot of TIME_SLOTS) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `filter-pill${state.timeSlot === slot.key ? " active" : ""}`;
+      btn.textContent = slot.label;
+      btn.addEventListener("click", () => {
+        state.timeSlot = slot.key;
+        state.visibleLimit = PAGE_SIZE;
+        renderTimeFilters();
+        updateDrawerToggleUI();
+        renderFeed();
+      });
+      els.timeFilters.appendChild(btn);
+    }
+  }
+
   function renderRegionFilters() {
     if (!els.regionFilters) return;
     els.regionFilters.innerHTML = "";
-    const listings = state.data ? state.data.listings : [];
+    const pool = getCountPool();
     const regionCounts = {};
     const districtCountsByRegion = {};
-    for (const item of listings) {
+    for (const item of pool) {
       if (item.region) {
         regionCounts[item.region] = (regionCounts[item.region] || 0) + 1;
         if (item.district) {
@@ -520,12 +842,12 @@
         state.district = "all";
         state.visibleLimit = PAGE_SIZE;
         renderRegionFilters();
+        updateDrawerToggleUI();
         renderFeed();
       });
       els.regionFilters.appendChild(btn);
     }
 
-    // Secondary district pills when a region is active
     if (els.districtFilters) {
       els.districtFilters.innerHTML = "";
       if (state.region !== "all" && districtCountsByRegion[state.region]) {
@@ -534,7 +856,9 @@
         );
         if (distEntries.length > 1) {
           els.districtFilters.hidden = false;
-          const subPills = [{ key: "all", label: `All ${state.region} (${regionCounts[state.region] || 0})` }];
+          const subPills = [
+            { key: "all", label: `All ${state.region} (${regionCounts[state.region] || 0})` },
+          ];
           for (const [dName, dCnt] of distEntries) {
             subPills.push({ key: dName, label: `${dName} (${dCnt})` });
           }
@@ -547,6 +871,7 @@
               state.district = sp.key;
               state.visibleLimit = PAGE_SIZE;
               renderRegionFilters();
+              updateDrawerToggleUI();
               renderFeed();
             });
             els.districtFilters.appendChild(btn);
@@ -572,6 +897,7 @@
         state.activeChip = state.activeChip === chip.label ? null : chip.label;
         state.visibleLimit = PAGE_SIZE;
         renderKeywordChips();
+        updateDrawerToggleUI();
         renderFeed();
       });
       els.keywordChips.appendChild(btn);
@@ -579,10 +905,15 @@
   }
 
   function renderAllControls() {
+    updateSavedButton();
     renderSourceFilters();
     renderDateFilters();
+    renderTimeFilters();
     renderRegionFilters();
     renderKeywordChips();
+    updateDrawerToggleUI();
+    if (els.sortSelect) els.sortSelect.value = state.sortBy;
+    if (els.showFullToggle) els.showFullToggle.checked = state.showFull;
   }
 
   function openLinkLabel(item) {
@@ -596,7 +927,10 @@
     const article = document.createElement("article");
     article.className = `card${item.is_full ? " is-full" : ""}`;
 
-    // Meta row
+    // Meta row + Save star button
+    const metaRow = document.createElement("div");
+    metaRow.className = "card-meta-row";
+
     const meta = document.createElement("div");
     meta.className = "card-meta";
 
@@ -637,7 +971,58 @@
       meta.appendChild(spotsBadge);
     }
 
-    article.appendChild(meta);
+    const slotKey = getSlotKey(item);
+    const slotCount = slotKey ? state.slotCounts.get(slotKey) || 0 : 0;
+    if (slotCount >= 2) {
+      const overlapBtn = document.createElement("button");
+      overlapBtn.type = "button";
+      overlapBtn.className = "badge badge-overlap";
+      overlapBtn.textContent = `${slotCount} at slot`;
+      overlapBtn.title = "Compare all listings at this venue & date";
+      overlapBtn.addEventListener("click", () => {
+        state.sourceGroup = "all";
+        state.subSource = "all";
+        state.dateFilter = item.event_date;
+        state.search = cleanMapVenue(item.venue);
+        els.searchInput.value = state.search;
+        els.clearSearch.hidden = false;
+        state.visibleLimit = PAGE_SIZE;
+        renderAllControls();
+        renderFeed();
+      });
+      meta.appendChild(overlapBtn);
+    }
+
+    const isSaved = state.savedIds.has(item.id);
+    const saveBtn = document.createElement("button");
+    saveBtn.type = "button";
+    saveBtn.className = `save-btn${isSaved ? " saved" : ""}`;
+    saveBtn.textContent = isSaved ? "★" : "☆";
+    saveBtn.setAttribute("aria-label", isSaved ? "Remove from saved" : "Save game");
+    saveBtn.setAttribute("aria-pressed", isSaved ? "true" : "false");
+    saveBtn.addEventListener("click", () => {
+      if (state.savedIds.has(item.id)) {
+        state.savedIds.delete(item.id);
+        showToast("Removed from saved");
+      } else {
+        state.savedIds.add(item.id);
+        showToast("Saved to shortlist");
+      }
+      persistSavedIds(state.savedIds);
+      updateSavedButton();
+      if (state.savedOnly) {
+        renderFeed();
+      } else {
+        const nowSaved = state.savedIds.has(item.id);
+        saveBtn.className = `save-btn${nowSaved ? " saved" : ""}`;
+        saveBtn.textContent = nowSaved ? "★" : "☆";
+        saveBtn.setAttribute("aria-pressed", nowSaved ? "true" : "false");
+      }
+    });
+
+    metaRow.appendChild(meta);
+    metaRow.appendChild(saveBtn);
+    article.appendChild(metaRow);
 
     // Original raw title
     const h2 = document.createElement("h2");
@@ -656,10 +1041,8 @@
       article.appendChild(venue);
 
       const tMin = item.transit_min;
-      const onmInfo = tMin ? tMin.onmantin : null;
-      const swInfo = tMin ? tMin.sheung_wan : null;
-      const onmPill = formatTransitPill("ONMANTIN", onmInfo);
-      const swPill = formatTransitPill("Sheung Wan", swInfo);
+      const onmPill = formatTransitPill("ONMANTIN", tMin ? tMin.onmantin : null);
+      const swPill = formatTransitPill("Sheung Wan", tMin ? tMin.sheung_wan : null);
       const onmantinUrl = buildGoogleMapsRouteUrl(item, getMapOrigin(), onmPill.mode);
       const sheungWanUrl = buildGoogleMapsRouteUrl(item, SHEUNG_WAN_MAP_ORIGIN, swPill.mode);
       if (onmantinUrl && sheungWanUrl) {
@@ -667,7 +1050,9 @@
         transitRow.className = "card-transit-row";
 
         const onmLink = document.createElement("a");
-        onmLink.className = `map-route-link${onmPill.mode ? ` mode-${onmPill.mode}` : ""}`;
+        onmLink.className = `map-route-link${onmPill.mode ? ` mode-${onmPill.mode}` : ""}${
+          state.sortBy === "onmantin" ? " sort-focus" : ""
+        }`;
         onmLink.href = onmantinUrl;
         onmLink.target = "_blank";
         onmLink.rel = "noopener noreferrer";
@@ -676,7 +1061,9 @@
         transitRow.appendChild(onmLink);
 
         const swLink = document.createElement("a");
-        swLink.className = `map-route-link${swPill.mode ? ` mode-${swPill.mode}` : ""}`;
+        swLink.className = `map-route-link${swPill.mode ? ` mode-${swPill.mode}` : ""}${
+          state.sortBy === "sheung_wan" ? " sort-focus" : ""
+        }`;
         swLink.href = sheungWanUrl;
         swLink.target = "_blank";
         swLink.rel = "noopener noreferrer";
@@ -688,7 +1075,6 @@
       }
     }
 
-    // Direct source link shown clearly on every post card
     if (item.url) {
       const srcLink = document.createElement("a");
       srcLink.className = "card-source-link";
@@ -778,7 +1164,7 @@
       copyBtn.className = "btn btn-ghost";
       copyBtn.textContent = "Copy msg";
       copyBtn.addEventListener("click", () =>
-        copyText(buildInquiryMessage(item.title), "Copied inquiry message")
+        copyText(buildInquiryMessage(item.title), "Copied registration message")
       );
       actions.appendChild(copyBtn);
     }
@@ -789,14 +1175,15 @@
 
   function renderFeed() {
     if (!state.data) return;
-    const allListings = state.data.listings || [];
-    const matchingIncludingFull = allListings.filter((item) => matchesFilters(item, true));
-    const visible = state.showFull
+    const matchingIncludingFull = state.liveListings.filter((item) => matchesFilters(item, true));
+    const filtered = state.showFull
       ? matchingIncludingFull
       : matchingIncludingFull.filter((item) => !item.is_full);
-    const hiddenFullCount = matchingIncludingFull.length - visible.length;
+    const visible = sortListings(filtered);
+    const hiddenFullCount = matchingIncludingFull.length - filtered.length;
 
-    els.resultsSummary.textContent = `${visible.length} ${visible.length === 1 ? "game" : "games"}`;
+    const label = state.savedOnly ? "saved" : visible.length === 1 ? "game" : "games";
+    els.resultsSummary.textContent = `${visible.length} ${label}`;
     els.fullCountBadge.textContent =
       !state.showFull && hiddenFullCount > 0 ? `(${hiddenFullCount} hidden)` : "";
     if (els.resetFiltersBtn) {
@@ -809,7 +1196,20 @@
       const empty = document.createElement("div");
       empty.className = "empty-state";
       const p = document.createElement("p");
-      if (!state.showFull && hiddenFullCount > 0) {
+      if (state.savedOnly && state.savedIds.size === 0) {
+        p.textContent = "No saved games yet. Tap ☆ on any card to shortlist it.";
+        empty.appendChild(p);
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn btn-secondary";
+        btn.textContent = "Back to all games";
+        btn.addEventListener("click", () => {
+          state.savedOnly = false;
+          updateSavedButton();
+          renderFeed();
+        });
+        empty.appendChild(btn);
+      } else if (!state.showFull && hiddenFullCount > 0) {
         p.textContent = `No open games match right now (${hiddenFullCount} FULL hidden).`;
         empty.appendChild(p);
         const btn = document.createElement("button");
@@ -819,6 +1219,8 @@
         btn.addEventListener("click", () => {
           state.showFull = true;
           els.showFullToggle.checked = true;
+          persistPrefs({ showFull: state.showFull, sortBy: state.sortBy });
+          renderAllControls();
           renderFeed();
         });
         empty.appendChild(btn);
@@ -897,6 +1299,7 @@
       const res = await fetch(`./games.json?t=${Date.now()}`, { cache: "no-store" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       state.data = await res.json();
+      recomputeLiveData();
       els.updatedTime.textContent = formatHktTimestamp(state.data.generated_at);
       renderAllControls();
       renderFeed();
@@ -927,6 +1330,31 @@
     renderFeed();
   });
 
+  if (els.filtersToggleBtn) {
+    els.filtersToggleBtn.addEventListener("click", () => {
+      state.drawerOpen = !state.drawerOpen;
+      updateDrawerToggleUI();
+    });
+  }
+
+  if (els.savedFilterBtn) {
+    els.savedFilterBtn.addEventListener("click", () => {
+      state.savedOnly = !state.savedOnly;
+      state.visibleLimit = PAGE_SIZE;
+      updateSavedButton();
+      renderFeed();
+    });
+  }
+
+  if (els.sortSelect) {
+    els.sortSelect.addEventListener("change", (e) => {
+      state.sortBy = e.target.value;
+      state.visibleLimit = PAGE_SIZE;
+      persistPrefs({ showFull: state.showFull, sortBy: state.sortBy });
+      renderFeed();
+    });
+  }
+
   if (els.datePicker) {
     els.datePicker.addEventListener("change", (e) => {
       const picked = e.target.value;
@@ -947,6 +1375,8 @@
   els.showFullToggle.addEventListener("change", (e) => {
     state.showFull = Boolean(e.target.checked);
     state.visibleLimit = PAGE_SIZE;
+    persistPrefs({ showFull: state.showFull, sortBy: state.sortBy });
+    renderAllControls();
     renderFeed();
   });
 
@@ -962,6 +1392,7 @@
       buildWhatsAppUrl,
       buildGoogleMapsRouteUrl,
       formatDisplayUrl,
+      isListingLive,
       QUICK_CHIPS,
     };
   }

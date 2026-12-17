@@ -1115,7 +1115,12 @@ def filter_and_sort_listings(
     listings: List[Dict[str, Any]],
     now_hk: datetime,
 ) -> List[Dict[str, Any]]:
-    """Hide clearly past games and sort upcoming dated games before undated ones."""
+    """Hide clearly past games and sort upcoming dated games before undated ones.
+
+    Within each day, listings with a known start time sort ahead of date-only
+    listings (e.g. sitemap-only entries), and date-only items for today are
+    hidden after 21:00 HKT when same-day courts are finishing.
+    """
     now_hk = now_hk.astimezone(HK_TZ)
     today_hk = now_hk.date()
     kept: List[Dict[str, Any]] = []
@@ -1125,29 +1130,34 @@ def filter_and_sort_listings(
         ev_d_str = item.get("event_date")
 
         if ev_dt is not None:
-            if ev_dt < now_hk - timedelta(hours=3):
+            if ev_dt < now_hk - timedelta(hours=2):
                 continue
         elif ev_d_str:
             try:
                 ev_d = date.fromisoformat(ev_d_str)
             except ValueError:
                 ev_d = None
-            if ev_d is not None and ev_d < today_hk:
-                continue
+            if ev_d is not None:
+                if ev_d < today_hk:
+                    continue
+                if ev_d == today_hk and now_hk.hour >= 21:
+                    continue
 
         kept.append(item)
 
-    def sort_key(item: Dict[str, Any]) -> Tuple[int, str, int, str]:
+    def sort_key(item: Dict[str, Any]) -> Tuple[int, str, int, str, int, str]:
         prio = _SOURCE_GROUP_PRIORITY.get(str(item.get("source_group") or ""), 9)
         ev_dt = item.get("event_datetime")
         ev_d = item.get("event_date")
         if ev_dt:
-            return (0, ev_dt, prio, item.get("id", ""))
+            day_key = ev_dt[:10]
+            return (0, day_key, 0, ev_dt, prio, item.get("id", ""))
         if ev_d:
-            return (0, f"{ev_d}T23:59:59+08:00", prio, item.get("id", ""))
+            # Date-only entries sort after timed games on the same day
+            return (0, ev_d, 1, f"{ev_d}T23:59:59+08:00", prio, item.get("id", ""))
         pub = item.get("published_at") or item.get("fetched_at") or ""
         inv_pub = "".join(chr(255 - ord(c)) if ord(c) < 255 else c for c in pub)
-        return (1, inv_pub, prio, item.get("id", ""))
+        return (1, "9999-99-99", 2, inv_pub, prio, item.get("id", ""))
 
     kept.sort(key=sort_key)
     return kept

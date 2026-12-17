@@ -312,6 +312,35 @@ class TestChiyikAndGoDaBallParsers(unittest.TestCase):
         # Unknown location returns None (no guessing)
         self.assertIsNone(estimate_transit_times(venue=None, district=None, title="Palace One Club Session"))
 
+    def test_timed_sorts_before_date_only_and_late_today_hidden(self) -> None:
+        late_now = datetime(2026, 12, 17, 22, 0, 0, tzinfo=HK_TZ)
+        items = [
+            {
+                "id": "bhk:today",
+                "source_group": "badmintonhk",
+                "url": "https://www.badmintonhk.com/sessions/a-2026-12-17-111111",
+                "event_date": "2026-12-17",
+                "event_datetime": None,
+            },
+            {
+                "id": "bhk:tomorrow",
+                "source_group": "badmintonhk",
+                "url": "https://www.badmintonhk.com/sessions/b-2026-12-18-222222",
+                "event_date": "2026-12-18",
+                "event_datetime": None,
+            },
+            {
+                "id": "discuss:tomorrow_timed",
+                "source_group": "discuss",
+                "url": "https://www.discuss.com.hk/viewthread.php?tid=12345",
+                "event_date": "2026-12-18",
+                "event_datetime": "2026-12-18T21:00:00+08:00",
+            },
+        ]
+        result = filter_and_sort_listings(items, now_hk=late_now)
+        # Date-only today hidden after 21:00; timed tomorrow sorts ahead of date-only tomorrow
+        self.assertEqual([x["id"] for x in result], ["discuss:tomorrow_timed", "bhk:tomorrow"])
+
 
 if __name__ == "__main__":
     unittest.main()
