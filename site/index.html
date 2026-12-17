@@ -47,7 +47,7 @@
           inputmode="search"
           autocomplete="off"
           spellcheck="false"
-          placeholder="Search venue, level, date, group…"
+          placeholder="Search venue, district, level, group…"
           aria-label="Search listings"
         >
         <button id="clear-search" type="button" class="clear-btn" aria-label="Clear search" hidden>×</button>
@@ -60,10 +60,23 @@
       <div id="source-filters" class="scroll-row" role="group" aria-label="Filter by source"></div>
       <div id="subsource-filters" class="scroll-row subsource-row" role="group" aria-label="Filter Meetup group" hidden></div>
 
+      <div class="filter-bar-row">
+        <div id="date-filters" class="scroll-row" role="group" aria-label="Filter by date"></div>
+        <label class="date-picker-pill" title="Pick a specific date">
+          <input id="date-picker" type="date" aria-label="Pick specific date">
+        </label>
+      </div>
+
+      <div id="region-filters" class="scroll-row" role="group" aria-label="Filter by Hong Kong region"></div>
+      <div id="district-filters" class="scroll-row subsource-row" role="group" aria-label="Filter by district" hidden></div>
+
       <div id="keyword-chips" class="scroll-row chips-row" role="group" aria-label="Quick keyword filters"></div>
 
       <div class="status-bar">
-        <span id="results-summary" class="results-summary">Loading…</span>
+        <div class="status-left">
+          <span id="results-summary" class="results-summary">Loading…</span>
+          <button id="reset-filters-btn" type="button" class="reset-link" hidden>Reset</button>
+        </div>
         <label class="toggle-full">
           <input id="show-full-toggle" type="checkbox">
           <span>Show FULL / 已滿</span>

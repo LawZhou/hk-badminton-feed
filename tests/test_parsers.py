@@ -19,6 +19,7 @@ from crawler.parsers import (
     parse_discuss_forum_html,
     parse_godaball_html,
     parse_meetup_events_html,
+    resolve_region_and_district,
     stable_id,
 )
 from crawler.sources import SourceConfig
@@ -119,6 +120,8 @@ class TestMeetupParser(unittest.TestCase):
         self.assertEqual(ev1["event_date"], "2026-12-18")
         self.assertEqual(ev1["whatsapp_number"], "90001111")
         self.assertEqual(ev1["venue"], "Queen Elizabeth Stadium")
+        self.assertEqual(ev1["region"], "港島")
+        self.assertEqual(ev1["district"], "灣仔")
         self.assertFalse(ev1["is_full"])
         self.assertEqual(ev1["going_count"], 10)
         self.assertEqual(ev1["max_spots"], 13)
@@ -206,6 +209,7 @@ class TestChiyikAndGoDaBallParsers(unittest.TestCase):
         self.assertEqual(d1["source_group"], "discuss")
         self.assertEqual(d1["url"], "https://www.discuss.com.hk/viewthread.php?tid=32363470")
         self.assertEqual(d1["district"], "黃大仙")
+        self.assertEqual(d1["region"], "九龍")
         self.assertEqual(d1["spots_open"], 2)
         self.assertFalse(d1["is_full"])
         self.assertIsNone(d1["whatsapp_number"])
@@ -238,6 +242,7 @@ class TestChiyikAndGoDaBallParsers(unittest.TestCase):
         self.assertEqual(g1["url"], "https://godaball.com/event/70916")
         self.assertEqual(g1["venue"], "坑口體育館")
         self.assertEqual(g1["district"], "西貢")
+        self.assertEqual(g1["region"], "新界")
         self.assertIn("坑口體育館", g1["title"])
         self.assertIn("初中–初高", g1["title"])
         self.assertIn("$65", g1["title"])
@@ -247,6 +252,12 @@ class TestChiyikAndGoDaBallParsers(unittest.TestCase):
 
         g2 = by_id["godaball:70917"]
         self.assertTrue(g2["is_full"])
+        self.assertEqual(g2["region"], "港島")
+
+    def test_region_resolution_does_not_guess_unknown(self) -> None:
+        self.assertEqual(resolve_region_and_district(district="油尖旺"), ("九龍", "油尖旺"))
+        self.assertEqual(resolve_region_and_district(title="19/12 @ HK Park 8-10pm"), ("港島", "中西區"))
+        self.assertEqual(resolve_region_and_district(title="Palace One Club Session 3-6pm"), (None, None))
 
 
 if __name__ == "__main__":

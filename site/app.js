@@ -21,11 +21,20 @@
     { key: "chiyik", label: "今日有局" },
   ];
 
+  const REGION_ORDER = [
+    { key: "港島", label: "港島 HK Island" },
+    { key: "九龍", label: "九龍 Kowloon" },
+    { key: "新界", label: "新界 NT" },
+  ];
+
   const state = {
     data: null,
     search: "",
     sourceGroup: "all", // "all" | "discuss" | "meetup" | "godaball" | "chiyik"
-    subSource: "all", // specific meetup group id when sourceGroup === "meetup"
+    subSource: "all",
+    dateFilter: "all", // "all" | "today" | "tomorrow" | "weekend" | "YYYY-MM-DD"
+    region: "all", // "all" | "港島" | "九龍" | "新界"
+    district: "all",
     activeChip: null,
     showFull: false,
     visibleLimit: PAGE_SIZE,
@@ -38,8 +47,13 @@
     clearSearch: document.getElementById("clear-search"),
     sourceFilters: document.getElementById("source-filters"),
     subsourceFilters: document.getElementById("subsource-filters"),
+    dateFilters: document.getElementById("date-filters"),
+    datePicker: document.getElementById("date-picker"),
+    regionFilters: document.getElementById("region-filters"),
+    districtFilters: document.getElementById("district-filters"),
     keywordChips: document.getElementById("keyword-chips"),
     resultsSummary: document.getElementById("results-summary"),
+    resetFiltersBtn: document.getElementById("reset-filters-btn"),
     showFullToggle: document.getElementById("show-full-toggle"),
     fullCountBadge: document.getElementById("full-count-badge"),
     feedList: document.getElementById("feed-list"),
@@ -74,6 +88,63 @@
     const cleanNum = String(number).replace(/\D/g, "");
     const text = buildInquiryMessage(title);
     return `https://wa.me/852${cleanNum}?text=${encodeURIComponent(text)}`;
+  }
+
+  function formatDisplayUrl(rawUrl) {
+    if (!rawUrl) return "";
+    return String(rawUrl)
+      .replace(/^https?:\/\/(?:www\.)?/i, "")
+      .replace(/\/$/, "");
+  }
+
+  function getHktDateString(dateObj) {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Hong_Kong",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(dateObj);
+    const map = {};
+    for (const p of parts) map[p.type] = p.value;
+    return `${map.year}-${map.month}-${map.day}`;
+  }
+
+  function addDaysToIsoDate(isoDate, days) {
+    const dt = new Date(`${isoDate}T12:00:00+08:00`);
+    dt.setUTCDate(dt.getUTCDate() + days);
+    return getHktDateString(dt);
+  }
+
+  function getHktTodayIso() {
+    if (state.data && state.data.generated_at) {
+      const m = String(state.data.generated_at).match(/^(\d{4}-\d{2}-\d{2})/);
+      if (m) return m[1];
+    }
+    return getHktDateString(new Date());
+  }
+
+  function getUpcomingWeekendDates(todayIso) {
+    const dt = new Date(`${todayIso}T12:00:00+08:00`);
+    const dayOfWeek = dt.getUTCDay(); // 0=Sun, 6=Sat (at 12:00 HKT == 04:00 UTC same day)
+    if (dayOfWeek === 6) {
+      return [todayIso, addDaysToIsoDate(todayIso, 1)];
+    }
+    if (dayOfWeek === 0) {
+      return [todayIso];
+    }
+    const daysToSat = 6 - dayOfWeek;
+    return [addDaysToIsoDate(todayIso, daysToSat), addDaysToIsoDate(todayIso, daysToSat + 1)];
+  }
+
+  function formatShortDayPill(isoDate) {
+    const dt = new Date(`${isoDate}T12:00:00+08:00`);
+    if (Number.isNaN(dt.getTime())) return isoDate;
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Hong_Kong",
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+    }).format(dt);
   }
 
   async function copyText(text, label) {
@@ -121,25 +192,37 @@
   function formatDateBadge(item) {
     if (item.event_time_text) return item.event_time_text;
     if (item.event_date) {
-      const dt = new Date(`${item.event_date}T12:00:00+08:00`);
-      if (!Number.isNaN(dt.getTime())) {
-        return new Intl.DateTimeFormat("en-GB", {
-          timeZone: "Asia/Hong_Kong",
-          weekday: "short",
-          day: "numeric",
-          month: "short",
-        }).format(dt);
-      }
-      return item.event_date;
+      return formatShortDayPill(item.event_date);
     }
     return "Date in title";
   }
 
   function itemSearchHaystack(item) {
-    return [item.title, item.venue, item.district, item.source_label, item.excerpt]
+    return [
+      item.title,
+      item.venue,
+      item.district,
+      item.region,
+      item.source_label,
+      item.excerpt,
+      item.url,
+    ]
       .filter(Boolean)
       .join(" ")
       .toLowerCase();
+  }
+
+  function matchesDateFilter(item) {
+    if (state.dateFilter === "all") return true;
+    const evDate = item.event_date;
+    if (!evDate) return false;
+    const todayIso = getHktTodayIso();
+    if (state.dateFilter === "today") return evDate === todayIso;
+    if (state.dateFilter === "tomorrow") return evDate === addDaysToIsoDate(todayIso, 1);
+    if (state.dateFilter === "weekend") {
+      return getUpcomingWeekendDates(todayIso).includes(evDate);
+    }
+    return evDate === state.dateFilter;
   }
 
   function matchesFilters(item, includeFull) {
@@ -150,6 +233,11 @@
       state.subSource !== "all" &&
       item.source !== state.subSource
     ) {
+      return false;
+    }
+    if (!matchesDateFilter(item)) return false;
+    if (state.region !== "all" && item.region !== state.region) return false;
+    if (state.region !== "all" && state.district !== "all" && item.district !== state.district) {
       return false;
     }
 
@@ -172,6 +260,39 @@
     }
 
     return true;
+  }
+
+  function hasActiveFilters() {
+    return (
+      state.search.trim().length > 0 ||
+      state.sourceGroup !== "all" ||
+      state.subSource !== "all" ||
+      state.dateFilter !== "all" ||
+      state.region !== "all" ||
+      state.district !== "all" ||
+      state.activeChip !== null
+    );
+  }
+
+  function resetAllFilters() {
+    state.search = "";
+    state.sourceGroup = "all";
+    state.subSource = "all";
+    state.dateFilter = "all";
+    state.region = "all";
+    state.district = "all";
+    state.activeChip = null;
+    state.visibleLimit = PAGE_SIZE;
+    els.searchInput.value = "";
+    els.clearSearch.hidden = true;
+    if (els.datePicker) {
+      els.datePicker.value = "";
+      if (els.datePicker.parentElement) {
+        els.datePicker.parentElement.classList.remove("active");
+      }
+    }
+    renderAllControls();
+    renderFeed();
   }
 
   function renderSourceFilters() {
@@ -205,7 +326,6 @@
       els.sourceFilters.appendChild(btn);
     }
 
-    // Secondary Meetup group selector when Meetup is active
     if (els.subsourceFilters) {
       els.subsourceFilters.innerHTML = "";
       if (state.sourceGroup === "meetup" && state.data) {
@@ -242,6 +362,142 @@
     }
   }
 
+  function renderDateFilters() {
+    if (!els.dateFilters) return;
+    els.dateFilters.innerHTML = "";
+    const listings = state.data ? state.data.listings : [];
+    const todayIso = getHktTodayIso();
+    const tomorrowIso = addDaysToIsoDate(todayIso, 1);
+    const weekendDates = getUpcomingWeekendDates(todayIso);
+
+    const byDate = {};
+    for (const item of listings) {
+      if (item.event_date) {
+        byDate[item.event_date] = (byDate[item.event_date] || 0) + 1;
+      }
+    }
+
+    const weekendCount = weekendDates.reduce((acc, d) => acc + (byDate[d] || 0), 0);
+    const pills = [{ key: "all", label: "All dates" }];
+    if (byDate[todayIso]) pills.push({ key: "today", label: `Today (${byDate[todayIso]})` });
+    if (byDate[tomorrowIso]) pills.push({ key: "tomorrow", label: `Tomorrow (${byDate[tomorrowIso]})` });
+    if (weekendCount > 0) pills.push({ key: "weekend", label: `Weekend (${weekendCount})` });
+
+    const upcomingDates = Object.keys(byDate)
+      .filter((d) => d > tomorrowIso)
+      .sort()
+      .slice(0, 8);
+    for (const d of upcomingDates) {
+      pills.push({ key: d, label: `${formatShortDayPill(d)} (${byDate[d]})` });
+    }
+
+    // If user picked a custom date via calendar picker not in quick pills, show it
+    const isCustomDate =
+      /^\d{4}-\d{2}-\d{2}$/.test(state.dateFilter) &&
+      !pills.some((p) => p.key === state.dateFilter);
+    if (isCustomDate) {
+      pills.push({
+        key: state.dateFilter,
+        label: `${formatShortDayPill(state.dateFilter)} (${byDate[state.dateFilter] || 0})`,
+      });
+    }
+
+    for (const p of pills) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `filter-pill${state.dateFilter === p.key ? " active" : ""}`;
+      btn.textContent = p.label;
+      btn.addEventListener("click", () => {
+        state.dateFilter = p.key;
+        state.visibleLimit = PAGE_SIZE;
+        if (els.datePicker) {
+          els.datePicker.value = /^\d{4}-\d{2}-\d{2}$/.test(p.key) ? p.key : "";
+          if (els.datePicker.parentElement) {
+            els.datePicker.parentElement.classList.toggle("active", Boolean(els.datePicker.value));
+          }
+        }
+        renderDateFilters();
+        renderFeed();
+      });
+      els.dateFilters.appendChild(btn);
+    }
+  }
+
+  function renderRegionFilters() {
+    if (!els.regionFilters) return;
+    els.regionFilters.innerHTML = "";
+    const listings = state.data ? state.data.listings : [];
+    const regionCounts = {};
+    const districtCountsByRegion = {};
+    for (const item of listings) {
+      if (item.region) {
+        regionCounts[item.region] = (regionCounts[item.region] || 0) + 1;
+        if (item.district) {
+          if (!districtCountsByRegion[item.region]) districtCountsByRegion[item.region] = {};
+          districtCountsByRegion[item.region][item.district] =
+            (districtCountsByRegion[item.region][item.district] || 0) + 1;
+        }
+      }
+    }
+
+    const pills = [{ key: "all", label: "All regions" }];
+    for (const r of REGION_ORDER) {
+      const cnt = regionCounts[r.key] || 0;
+      if (cnt > 0) {
+        pills.push({ key: r.key, label: `${r.label} (${cnt})` });
+      }
+    }
+
+    for (const p of pills) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `filter-pill${state.region === p.key ? " active" : ""}`;
+      btn.textContent = p.label;
+      btn.addEventListener("click", () => {
+        state.region = p.key;
+        state.district = "all";
+        state.visibleLimit = PAGE_SIZE;
+        renderRegionFilters();
+        renderFeed();
+      });
+      els.regionFilters.appendChild(btn);
+    }
+
+    // Secondary district pills when a region is active
+    if (els.districtFilters) {
+      els.districtFilters.innerHTML = "";
+      if (state.region !== "all" && districtCountsByRegion[state.region]) {
+        const distEntries = Object.entries(districtCountsByRegion[state.region]).sort(
+          (a, b) => b[1] - a[1]
+        );
+        if (distEntries.length > 1) {
+          els.districtFilters.hidden = false;
+          const subPills = [{ key: "all", label: `All ${state.region} (${regionCounts[state.region] || 0})` }];
+          for (const [dName, dCnt] of distEntries) {
+            subPills.push({ key: dName, label: `${dName} (${dCnt})` });
+          }
+          for (const sp of subPills) {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = `filter-pill${state.district === sp.key ? " active" : ""}`;
+            btn.textContent = sp.label;
+            btn.addEventListener("click", () => {
+              state.district = sp.key;
+              state.visibleLimit = PAGE_SIZE;
+              renderRegionFilters();
+              renderFeed();
+            });
+            els.districtFilters.appendChild(btn);
+          }
+        } else {
+          els.districtFilters.hidden = true;
+        }
+      } else {
+        els.districtFilters.hidden = true;
+      }
+    }
+  }
+
   function renderKeywordChips() {
     els.keywordChips.innerHTML = "";
     for (const chip of QUICK_CHIPS) {
@@ -258,6 +514,13 @@
       });
       els.keywordChips.appendChild(btn);
     }
+  }
+
+  function renderAllControls() {
+    renderSourceFilters();
+    renderDateFilters();
+    renderRegionFilters();
+    renderKeywordChips();
   }
 
   function openLinkLabel(item) {
@@ -318,12 +581,26 @@
     h2.textContent = item.title;
     article.appendChild(h2);
 
-    if (item.venue || item.district) {
+    if (item.region || item.district || item.venue) {
       const venue = document.createElement("p");
       venue.className = "card-venue";
-      const loc = [item.district, item.venue].filter(Boolean).join(" · ");
-      venue.textContent = `📍 ${loc}`;
+      const locParts = [];
+      if (item.region) locParts.push(item.region);
+      if (item.district && item.district !== item.region) locParts.push(item.district);
+      if (item.venue) locParts.push(item.venue);
+      venue.textContent = `📍 ${locParts.join(" · ")}`;
       article.appendChild(venue);
+    }
+
+    // Direct source link shown clearly on every post card
+    if (item.url) {
+      const srcLink = document.createElement("a");
+      srcLink.className = "card-source-link";
+      srcLink.href = item.url;
+      srcLink.target = "_blank";
+      srcLink.rel = "noopener noreferrer";
+      srcLink.textContent = `🔗 ${formatDisplayUrl(item.url)} ↗`;
+      article.appendChild(srcLink);
     }
 
     if (item.excerpt) {
@@ -426,6 +703,9 @@
     els.resultsSummary.textContent = `${visible.length} ${visible.length === 1 ? "game" : "games"}`;
     els.fullCountBadge.textContent =
       !state.showFull && hiddenFullCount > 0 ? `(${hiddenFullCount} hidden)` : "";
+    if (els.resetFiltersBtn) {
+      els.resetFiltersBtn.hidden = !hasActiveFilters();
+    }
 
     els.feedList.innerHTML = "";
 
@@ -453,18 +733,7 @@
         btn.type = "button";
         btn.className = "btn btn-secondary";
         btn.textContent = "Reset filters";
-        btn.addEventListener("click", () => {
-          state.search = "";
-          state.sourceGroup = "all";
-          state.subSource = "all";
-          state.activeChip = null;
-          state.visibleLimit = PAGE_SIZE;
-          els.searchInput.value = "";
-          els.clearSearch.hidden = true;
-          renderSourceFilters();
-          renderKeywordChips();
-          renderFeed();
-        });
+        btn.addEventListener("click", resetAllFilters);
         empty.appendChild(btn);
       }
       els.feedList.appendChild(empty);
@@ -533,8 +802,7 @@
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       state.data = await res.json();
       els.updatedTime.textContent = formatHktTimestamp(state.data.generated_at);
-      renderSourceFilters();
-      renderKeywordChips();
+      renderAllControls();
       renderFeed();
       renderSourcesPanel();
     } catch (err) {
@@ -563,6 +831,23 @@
     renderFeed();
   });
 
+  if (els.datePicker) {
+    els.datePicker.addEventListener("change", (e) => {
+      const picked = e.target.value;
+      state.dateFilter = picked || "all";
+      state.visibleLimit = PAGE_SIZE;
+      if (els.datePicker.parentElement) {
+        els.datePicker.parentElement.classList.toggle("active", Boolean(picked));
+      }
+      renderDateFilters();
+      renderFeed();
+    });
+  }
+
+  if (els.resetFiltersBtn) {
+    els.resetFiltersBtn.addEventListener("click", resetAllFilters);
+  }
+
   els.showFullToggle.addEventListener("change", (e) => {
     state.showFull = Boolean(e.target.checked);
     state.visibleLimit = PAGE_SIZE;
@@ -579,6 +864,7 @@
       buildDiscussReplyMessage,
       buildDiscussPmMessage,
       buildWhatsAppUrl,
+      formatDisplayUrl,
       QUICK_CHIPS,
     };
   }

@@ -128,6 +128,115 @@ _SOURCE_GROUP_PRIORITY = {
     "godaball": 3,
 }
 
+# Official 18 HK districts -> 3 macro regions
+_DISTRICT_TO_REGION = {
+    "中西區": "港島",
+    "中西": "港島",
+    "灣仔": "港島",
+    "灣仔區": "港島",
+    "東區": "港島",
+    "南區": "港島",
+    "油尖旺": "九龍",
+    "油尖旺區": "九龍",
+    "深水埗": "九龍",
+    "深水埗區": "九龍",
+    "九龍城": "九龍",
+    "九龍城區": "九龍",
+    "黃大仙": "九龍",
+    "黃大仙區": "九龍",
+    "觀塘": "九龍",
+    "觀塘區": "九龍",
+    "葵青": "新界",
+    "葵青區": "新界",
+    "荃灣": "新界",
+    "荃灣區": "新界",
+    "屯門": "新界",
+    "屯門區": "新界",
+    "元朗": "新界",
+    "元朗區": "新界",
+    "北區": "新界",
+    "大埔": "新界",
+    "大埔區": "新界",
+    "沙田": "新界",
+    "沙田區": "新界",
+    "西貢": "新界",
+    "西貢區": "新界",
+    "離島": "新界",
+    "離島區": "新界",
+}
+
+_CANONICAL_DISTRICT = {
+    "中西": "中西區",
+    "灣仔區": "灣仔",
+    "油尖旺區": "油尖旺",
+    "深水埗區": "深水埗",
+    "九龍城區": "九龍城",
+    "黃大仙區": "黃大仙",
+    "觀塘區": "觀塘",
+    "葵青區": "葵青",
+    "荃灣區": "荃灣",
+    "屯門區": "屯門",
+    "元朗區": "元朗",
+    "大埔區": "大埔",
+    "沙田區": "沙田",
+    "西貢區": "西貢",
+    "離島區": "離島",
+}
+
+# Unambiguous HK venues/neighbourhoods for listings without structured district/region
+_LOCATION_HINTS: Tuple[Tuple[re.Pattern, str, str], ...] = (
+    (re.compile(r"queen\s+elizabeth|\bqes\b|伊利沙伯|wan\s+chai|灣仔|lockhart\s+road|駱克道|harbour\s+r(?:oa)?d|港灣道", re.I), "港島", "灣仔"),
+    (re.compile(r"hk\s+park|hong\s+kong\s+park|香港公園|sheung\s+wan|上環|shek\s+tong\s+tsui|石塘咀|smithfield|士美非路|sai\s+ying\s+pun|西營盤|sun\s+yat\s+sen|中山紀念公園", re.I), "港島", "中西區"),
+    (re.compile(r"quarry\s+bay|\bqb\b|鰂魚涌|chai\s+wan|柴灣|sai\s+wan\s+ho|西灣河|island\s+east|港島東|java\s+road|渣華道|siu\s+sai\s+wan|小西灣", re.I), "港島", "東區"),
+    (re.compile(r"aberdeen|香港仔|ap\s+lei\s+chau|鴨脷洲|wong\s+chuk\s+hang|黃竹坑|stanley|赤柱", re.I), "港島", "南區"),
+    (re.compile(r"boundary\s+st|界限街|tai\s+kok\s+tsui|大角咀|kwun\s+chung|官涌|fa\s+yuen\s+st|花園街|kowloon\s+park|九龍公園|tsim\s+sha\s+tsui|\btst\b|尖沙咀", re.I), "九龍", "油尖旺"),
+    (re.compile(r"cheung\s+sha\s+wan|長沙灣|lai\s+chi\s+kok|荔枝角|pak\s+tin|白田|pei\s+ho\s+st|北河街|sham\s+shui\s+po|深水埗|shek\s+kip\s+mei|石硤尾", re.I), "九龍", "深水埗"),
+    (re.compile(r"kai\s+tak|啟德|hung\s+hom|紅磡|bailey\s+st|庇利街|to\s+kwa\s+wan|土瓜灣|kowloon\s+city|九龍城|ho\s+man\s+tin|何文田|fat\s+kwong|佛光街", re.I), "九龍", "九龍城"),
+    (re.compile(r"choi\s+hung|彩虹道|po\s+kong\s+village|蒲崗村道|chuk\s+yuen|竹園|morse\s+park|摩士公園|wong\s+tai\s+sin|黃大仙", re.I), "九龍", "黃大仙"),
+    (re.compile(r"kwun\s+tong|觀塘|kowloon\s+bay|九龍灣|lam\s+tin|藍田|shun\s+lee|順利邨|ngau\s+tau\s+kok|牛頭角|chun\s+wah|振華道|lei\s+yue\s+mun|鯉魚門", re.I), "九龍", "觀塘"),
+    (re.compile(r"hang\s+hau|坑口|tseung\s+kwan\s+o|\btko\b|將軍澳|tiu\s+keng\s+leng|調景嶺|po\s+lam|寶林|sai\s+kung|西貢", re.I), "新界", "西貢"),
+    (re.compile(r"tai\s+wo\s+hau|大窩口|tsuen\s+wan|荃灣|yeung\s+uk\s+road|楊屋道|wai\s+tsuen|蕙荃", re.I), "新界", "荃灣"),
+    (re.compile(r"tsing\s+yi|青衣|kwai\s+chung|葵涌|fung\s+shue\s+wo|楓樹窩|osman\s+ramju|林士德|north\s+kwai\s+chung|北葵涌", re.I), "新界", "葵青"),
+    (re.compile(r"fo\s+tan|火炭|sha\s+tin|沙田|ma\s+on\s+shan|馬鞍山|yuen\s+wo|源禾路|che\s+kung|車公廟|hin\s+keng|顯徑|mei\s+lam|美林|heng\s+on|恆安", re.I), "新界", "沙田"),
+    (re.compile(r"tai\s+po|大埔|fu\s+shin|富善|fu\s+heng|富亨", re.I), "新界", "大埔"),
+    (re.compile(r"tuen\s+mun|屯門|yau\s+oi|友愛|tai\s+hing|大興|leung\s+tin|良田|siu\s+lun|兆麟", re.I), "新界", "屯門"),
+    (re.compile(r"yuen\s+long|元朗|tin\s+shui\s+wai|天水圍|fung\s+kam|鳳琴街|long\s+ping|朗屏", re.I), "新界", "元朗"),
+    (re.compile(r"sheung\s+shui|上水|fanling|粉嶺|wo\s+hing|和興|luen\s+wo\s+hui|聯和墟|lung\s+sum|龍琛路", re.I), "新界", "北區"),
+    (re.compile(r"tung\s+chung|東涌|cheung\s+chau|長洲|peng\s+chau|坪洲|mui\s+wo|梅窩", re.I), "新界", "離島"),
+)
+
+_NON_BADMINTON_TITLE_RE = re.compile(
+    r"\b(?:volleyball|chanbara|basketball|pickleball|football|soccer)\b",
+    re.IGNORECASE,
+)
+
+
+def resolve_region_and_district(
+    region: Optional[str] = None,
+    district: Optional[str] = None,
+    venue: Optional[str] = None,
+    title: Optional[str] = None,
+) -> Tuple[Optional[str], Optional[str]]:
+    """Deterministically resolve HK region (港島/九龍/新界) and district without guessing."""
+    norm_district = _CANONICAL_DISTRICT.get((district or "").strip(), (district or "").strip()) or None
+    norm_region = (region or "").strip() or None
+    if norm_region not in ("港島", "九龍", "新界"):
+        norm_region = None
+
+    if norm_district and not norm_region:
+        norm_region = _DISTRICT_TO_REGION.get(norm_district)
+
+    if not norm_region:
+        # Check explicit venue name first, then title
+        for text in (venue, title):
+            if not text:
+                continue
+            for pat, reg, dist in _LOCATION_HINTS:
+                if pat.search(text):
+                    return reg, norm_district or dist
+
+    return norm_region, norm_district
+
 
 def canonicalize_url(url: str) -> str:
     """Return a normalized canonical URL for deduplication and stable IDs."""
@@ -462,6 +571,9 @@ def parse_meetup_events_html(
         raw_url = (obj.get("eventUrl") or "").strip()
         if not raw_title or not raw_url:
             continue
+        # Skip obvious non-badminton multi-sport events (e.g. Volleyball / Chanbara)
+        if _NON_BADMINTON_TITLE_RE.search(raw_title) and "badminton" not in raw_title.lower() and "羽毛球" not in raw_title:
+            continue
 
         start_hk = _parse_iso_to_hk(obj.get("dateTime"))
         end_hk = _parse_iso_to_hk(obj.get("endTime"))
@@ -500,6 +612,7 @@ def parse_meetup_events_html(
         event_date_str = start_hk.date().isoformat() if start_hk else None
         event_datetime_str = start_hk.isoformat(timespec="seconds") if start_hk else None
         event_time_text = _format_event_time_text(start_hk, end_hk) if start_hk else None
+        region, district = resolve_region_and_district(venue=venue_name, title=raw_title)
 
         listings.append(
             {
@@ -525,7 +638,8 @@ def parse_meetup_events_html(
                 "max_spots": max_spots,
                 "spots_open": None,
                 "venue": venue_name,
-                "district": None,
+                "district": district,
+                "region": region,
                 "excerpt": make_excerpt(description, max_len=180),
             }
         )
@@ -591,7 +705,12 @@ def parse_chiyik_html(
         whatsapp = extract_whatsapp_number(f"{raw_title}\n{raw_text}")
 
         venue_name = (obj.get("venue") or "").strip() or None
-        district = (obj.get("district") or "").strip() or None
+        raw_district = (obj.get("district") or "").strip() or None
+        region, district = resolve_region_and_district(
+            district=raw_district,
+            venue=venue_name,
+            title=raw_title,
+        )
         event_time_text = _format_event_time_text(start_hk, end_hk) if start_hk else None
 
         listings.append(
@@ -614,6 +733,7 @@ def parse_chiyik_html(
                 "spots_open": spots_open,
                 "venue": venue_name,
                 "district": district,
+                "region": region,
                 "excerpt": make_excerpt(raw_text, max_len=180),
             }
         )
@@ -708,7 +828,13 @@ def parse_godaball_html(
         canonical = canonicalize_url(f"https://godaball.com/event/{ev_id}")
         venue_obj = obj.get("venue") if isinstance(obj.get("venue"), dict) else {}
         venue_name = (venue_obj.get("name") or "").strip() or None
-        district = (venue_obj.get("district") or "").strip() or None
+        raw_district = (venue_obj.get("district") or "").strip() or None
+        raw_region = (venue_obj.get("region") or "").strip() or None
+        region, district = resolve_region_and_district(
+            region=raw_region,
+            district=raw_district,
+            venue=venue_name,
+        )
 
         raw_post = obj.get("raw_post") if isinstance(obj.get("raw_post"), dict) else {}
         published_hk = _parse_iso_to_hk(raw_post.get("posted_at") or raw_post.get("created_at"))
@@ -755,6 +881,7 @@ def parse_godaball_html(
                 "spots_open": spots_open,
                 "venue": venue_name,
                 "district": district,
+                "region": region,
                 "excerpt": excerpt,
             }
         )
@@ -829,6 +956,7 @@ def parse_discuss_forum_html(
         event_d = parse_chinese_or_raw_date(title, ref_date=ref_date)
         published_at = _parse_discuss_published(block_html)
         whatsapp = extract_whatsapp_number(title)
+        region, district = resolve_region_and_district(title=title)
 
         listings.append(
             {
@@ -849,7 +977,8 @@ def parse_discuss_forum_html(
                 "max_spots": None,
                 "spots_open": None,
                 "venue": None,
-                "district": None,
+                "district": district,
+                "region": region,
                 "excerpt": None,
             }
         )

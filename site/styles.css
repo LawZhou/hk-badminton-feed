@@ -220,6 +220,54 @@ body {
   color: #ffffff;
 }
 
+.filter-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.filter-bar-row .scroll-row {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.date-picker-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 33px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 12px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.date-picker-pill.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.date-picker-pill input[type="date"] {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  max-width: 112px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.date-picker-pill input[type="date"]:focus {
+  outline: none;
+}
+
 .status-bar {
   display: flex;
   align-items: center;
@@ -229,6 +277,23 @@ body {
   font-size: 13px;
   color: var(--text-secondary);
   flex-wrap: wrap;
+}
+
+.status-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.reset-link {
+  border: 0;
+  background: transparent;
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 4px;
+  cursor: pointer;
+  text-decoration: underline;
 }
 
 .toggle-full {
@@ -349,6 +414,24 @@ body {
   margin: 0 0 5px;
   font-size: 13px;
   color: var(--text-secondary);
+}
+
+.card-source-link {
+  display: inline-block;
+  max-width: 100%;
+  margin: 0 0 7px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent-strong);
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card-source-link:hover,
+.card-source-link:active {
+  text-decoration: underline;
 }
 
 .card-excerpt {
