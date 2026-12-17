@@ -8,7 +8,8 @@ import json
 import re
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import parse_qs, urljoin, urlparse, urlunparse
+from urllib.parse import parse_qs, unquote, urljoin, urlparse, urlunparse
+from xml.etree import ElementTree as ET
 from zoneinfo import ZoneInfo
 
 from crawler.sources import SourceConfig
@@ -126,6 +127,7 @@ _SOURCE_GROUP_PRIORITY = {
     "meetup": 1,
     "chiyik": 2,
     "godaball": 3,
+    "badmintonhk": 4,
 }
 
 # Official 18 HK districts -> 3 macro regions
@@ -185,23 +187,23 @@ _CANONICAL_DISTRICT = {
 
 # Unambiguous HK venues/neighbourhoods for listings without structured district/region
 _LOCATION_HINTS: Tuple[Tuple[re.Pattern, str, str], ...] = (
-    (re.compile(r"queen\s+elizabeth|\bqes\b|伊利沙伯|wan\s+chai|灣仔|lockhart\s+road|駱克道|harbour\s+r(?:oa)?d|港灣道", re.I), "港島", "灣仔"),
+    (re.compile(r"queen\s+elizabeth|\bqes\b|伊利沙伯|wan\s+chai|灣仔|lockhart\s+road|駱克道|harbour\s+r(?:oa)?d|港灣道|黃泥涌", re.I), "港島", "灣仔"),
     (re.compile(r"hk\s+park|hong\s+kong\s+park|香港公園|sheung\s+wan|上環|shek\s+tong\s+tsui|石塘咀|smithfield|士美非路|sai\s+ying\s+pun|西營盤|sun\s+yat\s+sen|中山紀念公園", re.I), "港島", "中西區"),
-    (re.compile(r"quarry\s+bay|\bqb\b|鰂魚涌|chai\s+wan|柴灣|sai\s+wan\s+ho|西灣河|island\s+east|港島東|java\s+road|渣華道|siu\s+sai\s+wan|小西灣", re.I), "港島", "東區"),
-    (re.compile(r"aberdeen|香港仔|ap\s+lei\s+chau|鴨脷洲|wong\s+chuk\s+hang|黃竹坑|stanley|赤柱", re.I), "港島", "南區"),
+    (re.compile(r"quarry\s+bay|\bqb\b|鰂魚涌|chai\s+wan|柴灣|sai\s+wan\s+ho|西灣河|island\s+east|港島東|java\s+road|渣華道|siu\s+sai\s+wan|小西灣|杏花邨", re.I), "港島", "東區"),
+    (re.compile(r"aberdeen|香港仔|ap\s+lei\s+chau|鴨脷洲|wong\s+chuk\s+hang|黃竹坑|stanley|赤柱|漁光道", re.I), "港島", "南區"),
     (re.compile(r"boundary\s+st|界限街|tai\s+kok\s+tsui|大角咀|kwun\s+chung|官涌|fa\s+yuen\s+st|花園街|kowloon\s+park|九龍公園|tsim\s+sha\s+tsui|\btst\b|尖沙咀", re.I), "九龍", "油尖旺"),
-    (re.compile(r"cheung\s+sha\s+wan|長沙灣|lai\s+chi\s+kok|荔枝角|pak\s+tin|白田|pei\s+ho\s+st|北河街|sham\s+shui\s+po|深水埗|shek\s+kip\s+mei|石硤尾", re.I), "九龍", "深水埗"),
+    (re.compile(r"cheung\s+sha\s+wan|長沙灣|lai\s+chi\s+kok|荔枝角|pak\s+tin|白田|pei\s+ho\s+st|北河街|sham\s+shui\s+po|深水埗|shek\s+kip\s+mei|石硤尾|保安道", re.I), "九龍", "深水埗"),
     (re.compile(r"kai\s+tak|啟德|hung\s+hom|紅磡|bailey\s+st|庇利街|to\s+kwa\s+wan|土瓜灣|kowloon\s+city|九龍城|ho\s+man\s+tin|何文田|fat\s+kwong|佛光街", re.I), "九龍", "九龍城"),
-    (re.compile(r"choi\s+hung|彩虹道|po\s+kong\s+village|蒲崗村道|chuk\s+yuen|竹園|morse\s+park|摩士公園|wong\s+tai\s+sin|黃大仙", re.I), "九龍", "黃大仙"),
-    (re.compile(r"kwun\s+tong|觀塘|kowloon\s+bay|九龍灣|lam\s+tin|藍田|shun\s+lee|順利邨|ngau\s+tau\s+kok|牛頭角|chun\s+wah|振華道|lei\s+yue\s+mun|鯉魚門", re.I), "九龍", "觀塘"),
-    (re.compile(r"hang\s+hau|坑口|tseung\s+kwan\s+o|\btko\b|將軍澳|tiu\s+keng\s+leng|調景嶺|po\s+lam|寶林|sai\s+kung|西貢", re.I), "新界", "西貢"),
+    (re.compile(r"choi\s+hung|彩虹道|po\s+kong\s+village|蒲崗村道|chuk\s+yuen|竹園|morse\s+park|摩士公園|wong\s+tai\s+sin|黃大仙|牛池灣|馬仔坑", re.I), "九龍", "黃大仙"),
+    (re.compile(r"kwun\s+tong|觀塘|kowloon\s+bay|九龍灣|lam\s+tin|藍田|shun\s+lee|順利邨|ngau\s+tau\s+kok|牛頭角|chun\s+wah|振華道|lei\s+yue\s+mun|鯉魚門|彩榮路|曉光街|瑞和街", re.I), "九龍", "觀塘"),
+    (re.compile(r"hang\s+hau|坑口|tseung\s+kwan\s+o|\btko\b|將軍澳|tiu\s+keng\s+leng|調景嶺|po\s+lam|寶林|sai\s+kung|西貢|日出康城|香港單車館", re.I), "新界", "西貢"),
     (re.compile(r"tai\s+wo\s+hau|大窩口|tsuen\s+wan|荃灣|yeung\s+uk\s+road|楊屋道|wai\s+tsuen|蕙荃", re.I), "新界", "荃灣"),
-    (re.compile(r"tsing\s+yi|青衣|kwai\s+chung|葵涌|fung\s+shue\s+wo|楓樹窩|osman\s+ramju|林士德|north\s+kwai\s+chung|北葵涌", re.I), "新界", "葵青"),
-    (re.compile(r"fo\s+tan|火炭|sha\s+tin|沙田|ma\s+on\s+shan|馬鞍山|yuen\s+wo|源禾路|che\s+kung|車公廟|hin\s+keng|顯徑|mei\s+lam|美林|heng\s+on|恆安", re.I), "新界", "沙田"),
-    (re.compile(r"tai\s+po|大埔|fu\s+shin|富善|fu\s+heng|富亨", re.I), "新界", "大埔"),
+    (re.compile(r"tsing\s+yi|青衣|kwai\s+chung|葵涌|fung\s+shue\s+wo|楓樹窩|osman\s+ramju|林士德|north\s+kwai\s+chung|北葵涌|長發", re.I), "新界", "葵青"),
+    (re.compile(r"fo\s+tan|火炭|sha\s+tin|沙田|ma\s+on\s+shan|馬鞍山|yuen\s+wo|源禾路|che\s+kung|車公廟|hin\s+keng|顯徑|mei\s+lam|美林|heng\s+on|恆安|圓洲角|烏溪沙", re.I), "新界", "沙田"),
+    (re.compile(r"tai\s+po|大埔|fu\s+shin|富善|fu\s+heng|富亨|太和|東昌街", re.I), "新界", "大埔"),
     (re.compile(r"tuen\s+mun|屯門|yau\s+oi|友愛|tai\s+hing|大興|leung\s+tin|良田|siu\s+lun|兆麟", re.I), "新界", "屯門"),
-    (re.compile(r"yuen\s+long|元朗|tin\s+shui\s+wai|天水圍|fung\s+kam|鳳琴街|long\s+ping|朗屏", re.I), "新界", "元朗"),
-    (re.compile(r"sheung\s+shui|上水|fanling|粉嶺|wo\s+hing|和興|luen\s+wo\s+hui|聯和墟|lung\s+sum|龍琛路", re.I), "新界", "北區"),
+    (re.compile(r"yuen\s+long|元朗|tin\s+shui\s+wai|天水圍|fung\s+kam|鳳琴街|long\s+ping|朗屏|天暉路|天瑞", re.I), "新界", "元朗"),
+    (re.compile(r"sheung\s+shui|上水|fanling|粉嶺|wo\s+hing|和興|luen\s+wo\s+hui|聯和墟|lung\s+sum|龍琛路|保榮路", re.I), "新界", "北區"),
     (re.compile(r"tung\s+chung|東涌|cheung\s+chau|長洲|peng\s+chau|坪洲|mui\s+wo|梅窩", re.I), "新界", "離島"),
 )
 
@@ -263,6 +265,8 @@ def canonicalize_url(url: str) -> str:
         return urlunparse(("https", "godaball.com", path.rstrip("/"), "", "", ""))
     if netloc == "badminton.chiyik.com":
         return urlunparse(("https", "badminton.chiyik.com", path.rstrip("/"), "", "", ""))
+    if netloc in ("badmintonhk.com", "www.badmintonhk.com"):
+        return urlunparse(("https", "www.badmintonhk.com", path.rstrip("/"), "", "", ""))
 
     return urlunparse((scheme, netloc, path, "", parsed.query, ""))
 
@@ -289,6 +293,11 @@ def stable_id(canonical_url: str) -> str:
         m = re.search(r"/submission/([^/]+)/?", parsed.path)
         if m:
             return f"chiyik:{m.group(1)}"
+
+    if parsed.netloc == "www.badmintonhk.com":
+        m = re.search(r"/sessions/.*-([0-9a-f]{6,})$", unquote(parsed.path), re.IGNORECASE)
+        if m:
+            return f"badmintonhk:{m.group(1).lower()}"
 
     digest = hashlib.sha1(canonical_url.encode("utf-8")).hexdigest()[:12]
     return f"item:{digest}"
@@ -573,6 +582,8 @@ def parse_meetup_events_html(
             continue
         # Skip obvious non-badminton multi-sport events (e.g. Volleyball / Chanbara)
         if _NON_BADMINTON_TITLE_RE.search(raw_title) and "badminton" not in raw_title.lower() and "羽毛球" not in raw_title:
+            continue
+        if source.require_badminton_keyword and "badminton" not in raw_title.lower() and "羽毛球" not in raw_title and "羽球" not in raw_title:
             continue
 
         start_hk = _parse_iso_to_hk(obj.get("dateTime"))
@@ -883,6 +894,99 @@ def parse_godaball_html(
                 "district": district,
                 "region": region,
                 "excerpt": excerpt,
+            }
+        )
+
+    return listings
+
+
+_BHK_SESSION_SLUG_RE = re.compile(
+    r"/sessions/(.+?)-(20\d{2}-\d{2}-\d{2})-([0-9a-f]{6,})$",
+    re.IGNORECASE,
+)
+
+
+def parse_badmintonhk_sitemap_xml(
+    xml_text: str,
+    source: SourceConfig,
+    fetched_at: datetime,
+    max_days: int = 21,
+) -> List[Dict[str, Any]]:
+    """Parse upcoming public sessions from badmintonhk.com/sitemap.xml (single request)."""
+    root = ET.fromstring(xml_text)
+    fetched_hk = fetched_at.astimezone(HK_TZ)
+    fetched_iso = fetched_hk.isoformat(timespec="seconds")
+    today_hk = fetched_hk.date()
+    cutoff_date = today_hk + timedelta(days=max_days)
+
+    listings: List[Dict[str, Any]] = []
+    for url_el in root.iter():
+        if not url_el.tag.endswith("url"):
+            continue
+        loc_text = ""
+        lastmod_text = ""
+        for child in url_el:
+            if child.tag.endswith("loc") and child.text:
+                loc_text = child.text.strip()
+            elif child.tag.endswith("lastmod") and child.text:
+                lastmod_text = child.text.strip()
+        if not loc_text:
+            continue
+
+        decoded = unquote(loc_text)
+        m = _BHK_SESSION_SLUG_RE.search(decoded)
+        if not m:
+            continue
+
+        slug_prefix, date_str, _hash = m.group(1), m.group(2), m.group(3)
+        try:
+            ev_d = date.fromisoformat(date_str)
+        except ValueError:
+            continue
+        if ev_d < today_hk or ev_d > cutoff_date:
+            continue
+
+        tokens = [t for t in slug_prefix.split("-") if t]
+        fmt_token = next((t for t in tokens if t in ("單打", "雙打", "混合")), None)
+        venue_tokens = [t for t in tokens if t not in ("羽毛球", "單打", "雙打", "混合")]
+        venue_name = "-".join(venue_tokens).strip() or None
+
+        title_parts = []
+        if venue_name:
+            title_parts.append(venue_name)
+        if fmt_token:
+            title_parts.append(f"羽毛球{fmt_token}")
+        else:
+            title_parts.append("羽毛球約戰")
+        title_parts.append(date_str)
+        title = " · ".join(title_parts)
+
+        canonical = canonicalize_url(loc_text)
+        published_hk = _parse_iso_to_hk(lastmod_text)
+        region, district = resolve_region_and_district(venue=venue_name, title=title)
+
+        listings.append(
+            {
+                "id": stable_id(canonical),
+                "source": source.id,
+                "source_group": source.source_group,
+                "source_label": source.label,
+                "title": title,
+                "url": canonical,
+                "published_at": published_hk.isoformat(timespec="seconds") if published_hk else None,
+                "fetched_at": fetched_iso,
+                "event_date": date_str,
+                "event_datetime": None,
+                "event_time_text": None,
+                "whatsapp_number": None,
+                "is_full": False,
+                "going_count": None,
+                "max_spots": None,
+                "spots_open": None,
+                "venue": venue_name,
+                "district": district,
+                "region": region,
+                "excerpt": None,
             }
         )
 

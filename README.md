@@ -14,19 +14,25 @@ A simple, $0, mobile-first Progressive Web App (PWA) for browsing raw public Hon
 ### Active Sources
 1. **今日有局 (`https://badminton.chiyik.com/`)** — Allowed by `robots.txt` (`Allow: /`). Provides current **Discuss.com.hk (`fid=823`)** badminton threads (linking directly to `https://www.discuss.com.hk/viewthread.php?tid=...` with Discuss signup reply & PM templates) plus community submissions.
 2. **去打波 GoDaBall (`https://godaball.com/`)** — Allowed by `robots.txt` (single homepage fetch per 3-hour run). Aggregates public HK badminton sessions across all 18 districts, capped at 21 days ahead.
-3. **Public Meetup Hong Kong Badminton Groups (6 active groups)** — Allowed by `meetup.com/robots.txt` via public `/events/` pages:
+3. **羽毛球街場約戰 BadmintonHK (`https://www.badmintonhk.com/sitemap.xml`)** — Allowed by `robots.txt` (`Allow: /` + declared `Sitemap`). Single polite `sitemap.xml` fetch per 3-hour run yielding upcoming HK sessions linking directly to each SSR session page.
+4. **Public Meetup Hong Kong Badminton Groups (9 active groups)** — Allowed by `meetup.com/robots.txt` via public `/events/` pages:
    - Hong Kong Badminton Meetup Group (HKBMG) — `https://www.meetup.com/hongkong-badminton/events/`
    - HK Happy Badminton Group — `https://www.meetup.com/hk-happy-badminton-group/events/`
    - Badminton In HongKong (P.O.B.C.) — `https://www.meetup.com/p-o-b-c-in-hongkong-badminton/events/`
    - Badminton Hong Kong - FUNMINTON CLUB — `https://www.meetup.com/hk-funminton-club/events/`
    - Canadians X Badminton Hong Kong — `https://www.meetup.com/canadians-x-badminton-hong-kong/events/`
    - Kowloon (TST) Badminton Meetup — `https://www.meetup.com/kowloon-tst-badminton-meetup/events/`
+   - Early Badminton 清晨羽毛球 — `https://www.meetup.com/early-badminton/events/`
+   - Hong Kong Enjoy Badminton Meetup Group — `https://www.meetup.com/hong-kong-enjoy-badminton-meetup-group/events/`
+   - Hong Kong Fun Fun Meetup Group (badminton events only) — `https://www.meetup.com/hong-kong-fun-fun-meetup-group/events/`
 
 ### Evaluated & Skipped Sources
 - **Discuss.com.hk direct (`fid=823` & `fid=281`)**: Direct requests return **HTTP 403 Cloudflare Managed Challenge** (including `/robots.txt`). Per policy we never bypass anti-bot protection. The direct Discuss parser (`parse_discuss_forum_html`) remains ready and fixture-tested; meanwhile current Discuss threads are surfaced via 今日有局 (`badminton.chiyik.com`), and a one-tap **Discuss ↗** link is in the header.
-- **羽毛球街場約戰 (`https://www.badmintonhk.com/`)**: Client-side Next.js + Firebase/Firestore app; public HTML contains no SSR game listings.
 - **Haudosi (`https://haudosi.com/`)**: Service suspended (`由於discuss禁止程式自動獲取活動更新，本服務暫時停止服務`) and only displays frozen historical rows.
-- **Inactive HK Meetup groups checked**: `big-baddie-badminton-band` and `happy-doubles-badminton` currently have `0` active upcoming events.
+- **SeekCourt (`seekcourt.com`) / EasyBall (`easyball.hk`) / FWB.hk (`fwb.hk`)**: Flutter/Nuxt client-side SPAs or mobile-app-only listings with no public SSR game feed.
+- **Reclub HK (`reclub.co`)**: HK hub is overwhelmingly pickleball; inspected HK badminton clubs currently had no public open-play sessions (only 2 private coaching ads).
+- **Club Smash HK (`clubsmash.hk`) / Eventbrite HK / BadmintonCentral**: No current public open-game session feed (Wix marketing page, unrelated events, or inactive/archive threads).
+- **Inactive HK Meetup groups checked**: `big-baddie-badminton-band`, `happy-doubles-badminton`, and `island-south-badminton-南區羽毛球` currently have `0` active upcoming events.
 
 ## Add to iPhone Home Screen
 

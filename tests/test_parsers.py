@@ -14,6 +14,7 @@ from crawler.parsers import (
     detect_is_full,
     extract_whatsapp_number,
     filter_and_sort_listings,
+    parse_badmintonhk_sitemap_xml,
     parse_chiyik_html,
     parse_chinese_or_raw_date,
     parse_discuss_forum_html,
@@ -258,6 +259,32 @@ class TestChiyikAndGoDaBallParsers(unittest.TestCase):
         self.assertEqual(resolve_region_and_district(district="油尖旺"), ("九龍", "油尖旺"))
         self.assertEqual(resolve_region_and_district(title="19/12 @ HK Park 8-10pm"), ("港島", "中西區"))
         self.assertEqual(resolve_region_and_district(title="Palace One Club Session 3-6pm"), (None, None))
+
+    def test_parse_badmintonhk_sitemap_fixture(self) -> None:
+        src = SourceConfig(
+            id="badmintonhk",
+            source_group="badmintonhk",
+            label="街場約戰 BadmintonHK",
+            full_name="羽毛球街場約戰",
+            url="https://www.badmintonhk.com/sitemap.xml",
+        )
+        xml_text = (FIXTURES / "badmintonhk_sitemap_sample.xml").read_text(encoding="utf-8")
+        items = parse_badmintonhk_sitemap_xml(xml_text, src, fetched_at=REF_NOW, max_days=21)
+        # Past 2026-02-21 and non-session /sessions skipped -> 2 upcoming sessions
+        self.assertEqual(len(items), 2)
+        by_id = {x["id"]: x for x in items}
+
+        b1 = by_id["badmintonhk:8b7267c9"]
+        self.assertEqual(b1["venue"], "官涌體育館")
+        self.assertEqual(b1["region"], "九龍")
+        self.assertEqual(b1["district"], "油尖旺")
+        self.assertEqual(b1["event_date"], "2026-12-18")
+
+        b2 = by_id["badmintonhk:f45f33b9"]
+        self.assertEqual(b2["venue"], "保安道體育館")
+        self.assertEqual(b2["region"], "九龍")
+        self.assertEqual(b2["district"], "深水埗")
+        self.assertIn("單打", b2["title"])
 
 
 if __name__ == "__main__":

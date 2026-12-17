@@ -18,6 +18,7 @@
     { key: "discuss", label: "Discuss" },
     { key: "meetup", label: "Meetup" },
     { key: "godaball", label: "去打波" },
+    { key: "badmintonhk", label: "街場約戰" },
     { key: "chiyik", label: "今日有局" },
   ];
 
@@ -92,9 +93,15 @@
 
   function formatDisplayUrl(rawUrl) {
     if (!rawUrl) return "";
-    return String(rawUrl)
+    let cleaned = String(rawUrl)
       .replace(/^https?:\/\/(?:www\.)?/i, "")
       .replace(/\/$/, "");
+    try {
+      cleaned = decodeURIComponent(cleaned);
+    } catch (_) {
+      // Keep raw string if malformed percent-encoding
+    }
+    return cleaned;
   }
 
   function getHktDateString(dateObj) {
@@ -525,6 +532,7 @@
 
   function openLinkLabel(item) {
     if (item.source_group === "godaball") return "Open GoDaBall ↗";
+    if (item.source_group === "badmintonhk") return "Open BadmintonHK ↗";
     if (item.source_group === "chiyik") return "Open 今日有局 ↗";
     return "Open Meetup ↗";
   }
@@ -541,6 +549,7 @@
     const groupCls =
       item.source_group === "discuss" ||
       item.source_group === "godaball" ||
+      item.source_group === "badmintonhk" ||
       item.source_group === "chiyik"
         ? ` ${item.source_group}`
         : "";

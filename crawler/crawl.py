@@ -23,6 +23,7 @@ from crawler.parsers import (
     HK_TZ,
     deduplicate_listings,
     filter_and_sort_listings,
+    parse_badmintonhk_sitemap_xml,
     parse_chiyik_html,
     parse_discuss_forum_html,
     parse_godaball_html,
@@ -186,6 +187,8 @@ def crawl_sources(
                 items = parse_chiyik_html(html, src, fetched_at=now_hk)
             elif src.source_group == "godaball":
                 items = parse_godaball_html(html, src, fetched_at=now_hk)
+            elif src.source_group == "badmintonhk":
+                items = parse_badmintonhk_sitemap_xml(html, src, fetched_at=now_hk)
             else:
                 raise ValueError(f"Unknown source_group: {src.source_group}")
 
