@@ -36,9 +36,9 @@
   };
 
   const REGION_ORDER = [
-    { key: "港島", label: "港島 HK Island" },
-    { key: "九龍", label: "九龍 Kowloon" },
-    { key: "新界", label: "新界 NT" },
+    { key: "港島", label: "港島" },
+    { key: "九龍", label: "九龍" },
+    { key: "新界", label: "新界" },
   ];
 
   const TIME_SLOTS = [
@@ -509,7 +509,6 @@
   function getActiveDrawerFilterCount() {
     let n = 0;
     if (state.timeSlot !== "all") n += 1;
-    if (state.region !== "all") n += 1;
     if (state.activeChip !== null) n += 1;
     if (state.showFull) n += 1;
     return n;
@@ -603,18 +602,6 @@
         label: `${slot ? slot.label : state.timeSlot} ×`,
         onClear: () => {
           state.timeSlot = "all";
-          renderAllControls();
-          renderFeed();
-        },
-      });
-    }
-    if (state.region !== "all") {
-      const loc = state.district !== "all" ? `${state.region} · ${state.district}` : state.region;
-      pills.push({
-        label: `${loc} ×`,
-        onClear: () => {
-          state.region = "all";
-          state.district = "all";
           renderAllControls();
           renderFeed();
         },
